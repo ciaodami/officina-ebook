@@ -509,16 +509,19 @@ ${v3 ? '<!DOCTYPE html>' : DOCTYPE2}
     try { const { PDFDocument } = await lib('pdflib'); await PDFDocument.load(dati, { updateMetadata: false }); }
     catch (e) { b.blocco = /encrypt/i.test(e.message) ? 'Questo PDF è protetto contro le modifiche: puoi vederlo, rinominarlo e inviarlo, ma dettagli e copertina restano quelli originali.' : 'La struttura di questo PDF non permette modifiche: puoi vederlo, rinominarlo e inviarlo così com’è.'; }
     const { info = {}, metadata: x } = await doc.getMetadata().catch(() => ({}));
-    const g = k => { const v = x?.get?.(k); return pulisci(Array.isArray(v) ? v.join('; ') : v); };
-    b.meta = {
-      title: pulisci(info.Title) || g('dc:title'), author: pulisci(info.Author) || g('dc:creator'), sort: '', series: '', num: '',
-      publisher: g('dc:publisher'), date: g('dc:date').replace(/T.*$/, ''), lang: pulisci(info.Language) || g('dc:language'), isbn: '',
-      tags: elenco((pulisci(info.Keywords) || g('dc:subject')).replace(/,/g, ';')).join('; '), desc: (info.Subject || '').trim() || g('dc:description'),
-    };
+    b.meta = metaPdf(info, x);
     let testo = 0;
     for (let i = 1; i <= Math.min(b.pagine, 6); i++) testo += (await (await doc.getPage(i)).getTextContent().catch(() => ({ items: [] }))).items.reduce((s, y) => s + (y.str || '').trim().length, 0);
     b.testo = testo;
     return b;
+  }
+  function metaPdf(info, x) {
+    const g = k => { const v = x?.get?.(k); return pulisci(Array.isArray(v) ? v.join('; ') : v); };
+    return {
+      title: pulisci(info.Title) || g('dc:title'), author: pulisci(info.Author) || g('dc:creator'), sort: '', series: '', num: '',
+      publisher: g('dc:publisher'), date: g('dc:date').replace(/T.*$/, ''), lang: pulisci(info.Language) || g('dc:language'), isbn: '',
+      tags: elenco((pulisci(info.Keywords) || g('dc:subject')).replace(/,/g, ';')).join('; '), desc: (info.Subject || '').trim() || g('dc:description'),
+    };
   }
 
   async function paginaPdf(b, n, larg, alt) {
@@ -567,5 +570,5 @@ ${v3 ? '<!DOCTYPE html>' : DOCTYPE2}
     throw new Problema(/\.acsm$/i.test(nome) ? 'I file .acsm sono ricevute di Adobe, non libri: aprili con Adobe Digital Editions.' : 'Formato non riconosciuto: qui puoi caricare solo EPUB e PDF.');
   }
 
-  return { Problema, lib, apri, scheda, esamina, alleggerisci, vista, salvaEpub, salvaPdf, paginaPdf, tela, inBlob, ordina, elenco, pulisci, risolvi, versoHtml, immagini, eImg, base, XL };
+  return { Problema, lib, apri, scheda, metaPdf, esamina, alleggerisci, vista, salvaEpub, salvaPdf, paginaPdf, tela, inBlob, ordina, elenco, pulisci, risolvi, versoHtml, immagini, eImg, base, XL };
 })();

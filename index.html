@@ -35,7 +35,9 @@
     <button type="button" id="lib-aggiorna" class="tondo" aria-label="Aggiorna la libreria" title="Aggiorna la libreria"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.5-5.8M20 3.5V8h-4.500"/></svg></button>
     <label class="btn forte" id="lib-aggiungi" for="f-libri">Aggiungi libri</label>
   </div>
-  <div id="installa" hidden><p id="in-testo"></p><button type="button" id="in-si">Installa</button><button type="button" id="in-no">Non ora</button></div>
+  <div id="lib-tipi" class="riga" role="group" aria-label="Che cosa sistemare" hidden></div>
+  <div id="nomi-striscia" class="striscia" hidden><p id="ns-testo"></p><button type="button" id="ns-si" class="forte">Vedi e rinomina</button><button type="button" id="ns-no">Non ora</button></div>
+  <div id="installa" class="striscia" hidden><p id="in-testo"></p><button type="button" id="in-si">Installa</button><button type="button" id="in-no">Non ora</button></div>
   <p id="lib-passo" role="status" hidden></p>
   <p id="lib-conta" role="status"></p>
   <div id="griglia"></div>
@@ -197,6 +199,7 @@
       <p class="riga"><button type="button" id="dd-cerca">Trova la cartella del Kobo</button></p>
       <p class="nota">La cartella «Rakuten Kobo» la crea il Kobo quando lo colleghi: Altro, Il mio Google Drive, poi il codice su <a href="https://www.kobo.com/googledrive" target="_blank" rel="noopener">kobo.com/googledrive</a>.</p>
     </details>
+    <p class="riga"><button type="button" id="dd-nomi">Nomi dei file</button></p>
     <details id="dd-altro"><summary>Collega l’iPhone o un altro dispositivo</summary>
       <p class="riga"><button type="button" id="dd-mostra">Mostra il codice QR</button><button type="button" id="dd-cod-copia">Copia il codice</button></p>
       <div id="dd-qr" hidden><canvas id="dd-tela" role="img" aria-label="Codice QR per collegare un altro dispositivo"></canvas><p>Inquadralo con la fotocamera dell’iPhone e segui i passi.</p></div>
@@ -206,6 +209,12 @@
   <p class="riga fine"><button type="button" id="dd-scollega" class="piano">Scollega questo dispositivo</button><button type="button" id="dd-chiudi">Chiudi</button></p>
 </dialog>
 <dialog id="d-versioni" aria-labelledby="dv-t"><h2 id="dv-t">Versioni precedenti</h2><p id="dv-stato" role="status"></p><ul id="dv-lista"></ul><p class="riga fine"><button type="button" id="dv-chiudi">Chiudi</button></p></dialog>
+<dialog id="d-nomi" aria-labelledby="dn-t"><h2 id="dn-t">Nomi dei file</h2>
+  <p id="dn-stato" role="status"></p>
+  <ul id="dn-lista"></ul>
+  <p id="dn-nota" class="nota"></p>
+  <p class="riga fine"><button type="button" id="dn-indietro" class="piano">Rimetti i nomi di prima</button><button type="button" id="dn-spegni">Spegni</button><button type="button" id="dn-chiudi">Chiudi</button><button type="button" id="dn-si" class="forte"></button></p>
+</dialog>
 <dialog id="d-home" aria-labelledby="dh-t"><h2 id="dh-t">Mettila sulla Home</h2>
   <ol>
     <li>Copia il tuo codice: l’app sulla Home parte vuota e te lo chiede una volta. <button type="button" id="dh-copia" class="forte">Copia il codice</button></li>
@@ -219,6 +228,7 @@
 <script src="config.js"></script>
 <script src="motore.js"></script>
 <script src="drive.js"></script>
+<script src="regole.js"></script>
 <script src="app.js"></script>
 <script src="libreria.js"></script>
 </body>

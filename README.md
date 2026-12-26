@@ -16,7 +16,13 @@ L'app usa un piccolo script (`ponte.gs`) che vive nell'account Google di chi la 
 
 Per l'iPhone: «Google Drive» > «Collega l'iPhone o un altro dispositivo», inquadra il codice QR con la fotocamera e segui i passi. L'app sulla Home ha una memoria separata da Safari: il codice va incollato una volta anche lì.
 
-### Sicurezza
+## Ordine, dati mancanti, nomi dei file
+
+- **Autore** mette i libri in elenco sotto il loro autore. Il cognome usato per l'ordine è in grassetto: se è quello sbagliato («Di Luca **Danilo**»), nel libro nome e cognome sono scambiati.
+- **Da sistemare** conta i libri per tipo di problema: titolo, autore, doppioni, copertina, genere, editore, data, lingua, descrizione, nome del file. Aprendo un libro da un filtro si arriva al campo da riempire.
+- **Nomi dei file** («Google Drive» > «Nomi dei file»): i file prendono il nome «Titolo - Autore». La prima volta l'app mostra l'elenco e chiede conferma, poi continua da sola a ogni aggiornamento e salvataggio. Restano fuori i libri con titolo o autore da correggere e quelli a cui il nome è stato dato a mano. «Rimetti i nomi di prima» annulla.
+
+## Sicurezza
 
 - Il codice di collegamento apre **tutto** il Google Drive dell'account, non solo la cartella dei libri. Non va mandato ad altri.
 - Lo script contiene solo l'impronta della chiave. La chiave resta nella memoria del browser dei dispositivi collegati.
@@ -28,6 +34,7 @@ Per l'iPhone: «Google Drive» > «Collega l'iPhone o un altro dispositivo», in
 | --- | --- |
 | `index.html`, `stile.css` | pagina e aspetto |
 | `libreria.js` | libreria, collegamento, salvataggio, versioni precedenti |
+| `regole.js` | nome dei file, dati mancanti, doppioni |
 | `app.js` | banco di lavoro: dettagli, copertina, anteprima, controllo |
 | `motore.js` | lettura e scrittura di EPUB e PDF |
 | `drive.js` | Google Drive |

@@ -173,10 +173,12 @@
     if (b.kind === 'epub' && b.opts.serie && m.series) m.title = `${m.title} (${m.series}${m.num ? ' ' + m.num : ''})`;
     return m;
   };
-  const nomeSicuro = s => s.replace(/\s*[:|]\s*/g, ' - ').replace(/["?<>*\\/\x00-\x1f]/g, '').replace(/\s+/g, ' ').replace(/^[\s.-]+|[\s.-]+$/g, '').slice(0, 150);
-  const daScheda = b => nomeSicuro([finale(b).title, M.elenco(b.meta.author)[0]].filter(Boolean).join(' - ')) || 'Libro';
-  /* Un libro che sta già su Drive tiene il suo nome finché non lo si cambia. */
-  const nomeFile = b => b.drive && b.fname == null ? b.drive.nome : (b.fname == null ? daScheda(b) : nomeSicuro(b.fname) || 'Libro') + (b.est || '.' + b.kind);
+  const nomeSicuro = s => Regole.sicuro(s).slice(0, 190).trim();
+  const daScheda = b => Regole.nomeDa(finale(b).title, b.meta.author) || 'Libro';
+  /* Un libro che sta già su Drive tiene il suo nome finché non lo si cambia, a meno che i nomi automatici siano accesi. */
+  let nomeAuto = () => null;
+  const nomeMio = b => b.fname == null ? !!b.drive?.mio : nomeSicuro(b.fname) !== daScheda(b);
+  const nomeFile = b => b.drive && b.fname == null ? nomeAuto(b) || b.drive.nome : (b.fname == null ? daScheda(b) : nomeSicuro(b.fname) || 'Libro') + (b.est || '.' + b.kind);
 
   /* ---------- copertina ---------- */
   function misura(blob) {
@@ -301,7 +303,11 @@
     if (!m.title) di('err', 'Manca il titolo', 'Sul Kobo comparirebbe il nome del file.', 'title');
     if (!m.author && !c.blocco) di('warn', 'Manca l’autore', 'Il libro non si troverà cercando per autore.', 'author');
     if (b.kind === 'epub' && !m.lang) di('warn', 'Manca la lingua', 'Serve per il dizionario e la sillabazione.', 'lang');
-    if (m.date && !/^\d{4}(-\d\d(-\d\d)?)?$/.test(M.pulisci(m.date))) di('warn', 'Data di pubblicazione non standard', 'Scrivi solo l’anno (1983) oppure AAAA-MM-GG.', 'date');
+    if (Regole.anno(m.date) && !/^\d{4}(-\d\d(-\d\d)?)?$/.test(M.pulisci(m.date))) di('warn', 'Data di pubblicazione non standard', 'Scrivi solo l’anno (1983) oppure AAAA-MM-GG.', 'date');
+    if (!c.blocco) {
+      const no = [['tags', 'il genere', m.tags], ['publisher', 'l’editore', m.publisher], ['date', 'la data', Regole.anno(m.date)], ['desc', 'la descrizione', Regole.trama(m.desc)]].filter(x => !x[2]);
+      if (no.length) { const t = no.map(x => x[1]), u = t.pop(); di('warn', no.length > 1 ? `Mancano ${t.join(', ')} e ${u}` : `Manca ${u}`, 'Servono a ritrovare e riconoscere il libro.', no[0][0]); }
+    }
     const cv = b.vista || b.orig;
     if (!cv) di('warn', 'Manca la copertina', 'Caricane una o creala qui.', 'copertina');
     else if (b.kind === 'epub' && cv.h < 600) di('warn', 'Copertina a bassa risoluzione', `${cv.w} × ${cv.h} pixel: sul Kobo apparirà sgranata.`, 'copertina');
@@ -497,7 +503,7 @@
     const b = cur; if (!b?.core) return;
     const n = nomeFile(b), e = n.match(/(\.kepub)?\.(epub|pdf)$/i)?.[0] || '', s = $('esito');
     $('est').textContent = e; if (document.activeElement !== $('nomefile')) $('nomefile').value = e ? n.slice(0, -e.length) : n;
-    $('b-nome').hidden = $('nomefile').value === daScheda(b);
+    $('b-nome').hidden = $('nomefile').value === daScheda(b) || b.fname == null && !!b.drive && !!nomeAuto(b);
     $('b-invia').textContent = b.drive ? 'Salva su Drive' : 'Aggiungi a Drive'; $('b-togli').textContent = b.drive ? 'Annulla le modifiche e chiudi' : 'Togli questo libro dal banco'; $('b-versioni').hidden = !b.drive; $('b-togli').hidden = !!b.drive && !b.mod;
     s.replaceChildren(b.drive ? (b.mod ? 'Modifiche da salvare.' : b.salvato ? 'Salvato su Drive.' : '') : b.esempio ? '' : 'Non ancora su Drive.');
   }
@@ -548,8 +554,8 @@
   /* ---------- ciò che serve alla Libreria ---------- */
   history.replaceState({ v: 'libreria' }, '');
   self.Officina = {
-    M, $, el, mem, peso, num, iOS, DB, L, avviso, chiedi, spiega, passo, nuovo, pronto, copertina, salva, scegli, togli, daSalvare, aggiungi, esempio, prodotto, finale, nomeFile, misura, occupato, scaffale, barra, vai, inBanco, VIETATI,
-    get cur() { return cur; }, get libri() { return libri; }, set suVista(f) { suVista = f; },
+    M, $, el, mem, peso, num, iOS, DB, L, avviso, chiedi, spiega, passo, nuovo, pronto, copertina, salva, scegli, togli, daSalvare, aggiungi, esempio, prodotto, finale, nomeFile, nomeMio, mostra, misura, occupato, scaffale, barra, vai, inBanco, VIETATI,
+    get cur() { return cur; }, get libri() { return libri; }, set suVista(f) { suVista = f; }, set nomeAuto(f) { nomeAuto = f; },
     async riprendi() { mostra('anteprima'); modi(); telaio(); libri = (await DB.tutti() || []).sort((a, b) => a.quando - b.quando); },
   };
 }

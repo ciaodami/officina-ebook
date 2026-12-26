@@ -1,7 +1,7 @@
 /* Collegamento diretto a Google Drive. Non tocca l'interfaccia.
    Il permesso arriva dal ponte (ponte.gs), poi si parla con l'API di Drive senza intermediari. */
 const Drive = (() => {
-  const C = self.OFFICINA, CAMPI = 'id,name,mimeType,size,md5Checksum,sha256Checksum,headRevisionId,modifiedTime,createdTime,parents,trashed,webViewLink,capabilities/canEdit';
+  const C = self.OFFICINA, CAMPI = 'id,name,mimeType,size,md5Checksum,sha256Checksum,headRevisionId,modifiedTime,createdTime,parents,trashed,webViewLink,capabilities/canEdit,appProperties';
   const CARTELLA = 'application/vnd.google-apps.folder';
 
   class Errore extends Error { constructor(tipo, testo) { super(testo); this.tipo = tipo; } }
@@ -18,7 +18,8 @@ const Drive = (() => {
 
   function indirizzoValido(u) {
     try {
-      const x = new URL(String(u).trim(), C.ponte);
+      u = String(u).trim(); if (u.indexOf(C.ponte) > 0) u = u.slice(u.indexOf(C.ponte));
+      const x = new URL(u, C.ponte);
       return x.href.startsWith(C.ponte) && /^\/(a\/)?macros\/.+\/exec$/.test(x.pathname) ? x.origin + x.pathname : null;
     } catch { return null; }
   }
@@ -177,12 +178,12 @@ const Drive = (() => {
   }
   /* Con id sostituisce il contenuto del file esistente, senza id ne crea uno nuovo in `cartella`.
      A fine invio confronta l'impronta: il libro è salvo solo se su Drive c'è esattamente quello spedito. */
-  async function invia(blob, { id, nome, cartella }, avanza) {
+  async function invia(blob, { id, nome, cartella, mio }, avanza) {
     const h = await sha(blob), base = C.carica + '/files' + (id ? '/' + encodeURIComponent(id) : '') + '?uploadType=resumable&fields=' + encodeURIComponent(CAMPI);
     const arrivato = async () => { const l = id ? [await file(id)] : await cerca(`${q(cartella)} in parents and name = ${q(nome)} and trashed = false`); return l.find(f => f.sha256Checksum === h); };
     for (let i = 0; ; i++) {
       try {
-        const r = await chiama(base, { method: id ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': tipoDi(nome), 'X-Upload-Content-Length': String(blob.size) }, body: JSON.stringify(id ? { name: nome } : { name: nome, parents: [cartella], mimeType: tipoDi(nome) }) }), dove = r.headers.get('Location');
+        const r = await chiama(base, { method: id ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': tipoDi(nome), 'X-Upload-Content-Length': String(blob.size) }, body: JSON.stringify({ ...(id ? { name: nome } : { name: nome, parents: [cartella], mimeType: tipoDi(nome) }), ...segno(mio) }) }), dove = r.headers.get('Location');
         if (!dove) throw new Errore('google', 'Google Drive non ha accettato l’invio. Riprova tra poco.');
         let f = await spedisci(dove, blob, avanza);
         if (f.sha256Checksum !== h) f = await arrivato();
@@ -197,7 +198,9 @@ const Drive = (() => {
       }
     }
   }
-  const rinomina = async (id, nome) => { const f = await (await chiama(`${C.api}/files/${id}?fields=${CAMPI}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json; charset=UTF-8' }, body: JSON.stringify({ name: nome }) })).json(); return { ...f, size: +f.size || 0, ver: versione(f) }; };
+  /* `mio`: il nome l'ha scelto l'utente e i nomi automatici non lo toccano. Il segno sta su Drive, così vale su tutti i dispositivi. */
+  const segno = mio => mio === undefined ? {} : { appProperties: { nome: mio ? 'mio' : null } };
+  const rinomina = async (id, nome, mio) => { const f = await (await chiama(`${C.api}/files/${id}?fields=${CAMPI}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json; charset=UTF-8' }, body: JSON.stringify({ ...(nome ? { name: nome } : {}), ...segno(mio) }) })).json(); return { ...f, size: +f.size || 0, ver: versione(f) }; };
 
   const versioni = async id => ((await (await chiama(`${C.api}/files/${id}/revisions?pageSize=200&fields=revisions(id,modifiedTime,size)`)).json()).revisions || []).reverse();
   const versioneVecchia = async (id, r) => (await chiama(`${C.api}/files/${id}/revisions/${encodeURIComponent(r)}?alt=media`)).blob();
