@@ -101,6 +101,6 @@ const Regole = (() => {
     return p;
   }
   /* Cambia quando la scheda di un libro contiene cose nuove: quelle vecchie si rileggono da sole. */
-  const VERSIONE = 3;
+  const VERSIONE = 4;
   return { TIPI, VERSIONE, libro, elenco, piano, chiaro, senzaEst, sicuro, nomeDa, autori, dritto, firma, autoreStorto, ordineGiusto, primo, chiaveAutore, anno, trama, nomi, insieme, problemi, uguali };
 })();

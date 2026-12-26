@@ -179,10 +179,11 @@ const Motore = (() => {
     const legge = async (x, f) => x?.ok ? max(f(docDa((await b.leggi(x.path)).t))) : 0;
     const n = await legge(nav, d => [...d.getElementsByTagNameNS('*', 'nav')].filter(e => /page-list/.test(e.getAttributeNS(EP, 'type') || e.getAttribute('epub:type') || '')).flatMap(e => [...e.querySelectorAll('a')].map(a => a.textContent.trim())))
       || await legge(ncx, d => [...d.getElementsByTagNameNS('*', 'pageTarget')].map(e => e.getAttribute('value') || e.textContent.trim()));
-    if (n > 9) return { n, stampa: true };
     /* Un capitolo salvato senza compressione conterebbe più del doppio. */
     const byte = f => { const c = f._data?.compressedSize ?? f.compressi, u = f._data?.uncompressedSize ?? f.interi; return c && c === u ? c * .4 : c || 0; };
-    return { n: spine.reduce((s, { item: i }) => i.ok ? s + Math.ceil(byte(b.zip.files[i.path]) / 1024) : s, 0), stampa: false };
+    const stima = spine.reduce((s, { item: i }) => i.ok ? s + Math.ceil(byte(b.zip.files[i.path]) / 1024) : s, 0);
+    /* Certi editori mettono un segnaposto per capitolo al posto delle pagine: un numero troppo lontano dalla stima non è quello vero. */
+    return n > 9 && n > stima * .4 && n < stima * 3 ? { n, stampa: true } : { n: stima, stampa: false };
   }
 
   async function leggiScheda(zip) {
