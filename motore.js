@@ -182,7 +182,7 @@ const Motore = (() => {
     /* Un capitolo salvato senza compressione conterebbe più del doppio. */
     const byte = f => { const c = f._data?.compressedSize ?? f.compressi, u = f._data?.uncompressedSize ?? f.interi; return c && c === u ? c * .4 : c || 0; };
     const stima = spine.reduce((s, { item: i }) => i.ok ? s + Math.ceil(byte(b.zip.files[i.path]) / 1024) : s, 0);
-    /* Certi editori mettono un segnaposto per capitolo al posto delle pagine: un numero troppo lontano dalla stima non è quello vero. */
+    /* Se l'elenco delle pagine è incompleto o segna altro, il numero è lontano dalla stima: allora vale la stima. */
     return n > 9 && n > stima * .4 && n < stima * 3 ? { n, stampa: true } : { n: stima, stampa: false };
   }
 
