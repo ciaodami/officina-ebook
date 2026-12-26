@@ -27,13 +27,13 @@
   /* Riga dell'elenco: qui contano i dati, quindi si vedono quelli che ci sono e quelli che mancano. */
   const nomiLingue = (() => { try { return new Intl.DisplayNames('it', { type: 'language' }); } catch { return null; } })();
   const lingua = l => { try { return nomiLingue?.of(l.split('-')[0]) || l; } catch { return l; } };
-  function riga({ f, b, s, titolo, autore, note }, extra) {
+  function riga({ f, b, s, titolo, autore, ordine, note }, extra) {
     const u = figura(f, b, s), segno = segnoDi(b), gravi = note.filter(x => !x.poco).map(x => x.t), no = note.filter(x => x.poco && x.k !== 'nome').map(x => x.t), m = b?.meta;
-    const dati = m && O.daSalvare(b) ? [m.tags, m.publisher, R.anno(m.date), m.lang && lingua(m.lang)] : s ? [s.genere, s.editore, R.anno(s.data), s.lingua && lingua(s.lingua)] : [];
+    const dati = m && O.daSalvare(b) ? [m.publisher, O.pagineDi(b.core?.fogli || s?.pagine), m.tags, R.anno(m.date), m.lang && lingua(m.lang)] : s ? [s.editore, O.pagineDi(s.pagine), s.genere, R.anno(s.data), s.lingua && lingua(s.lingua)] : [];
     const t = el('button', { type: 'button', className: 'voce' + (segno ? ' lavoro' : ''), onclick: () => apriVoce(f, b, t) },
       el('span', { className: 'cop' }, u ? el('img', { src: u, alt: '', loading: 'lazy', decoding: 'async' }) : el('span', { className: 'vuota' + (f && !s ? ' attesa' : '') })),
       el('b', { textContent: titolo }),
-      R.elenco(autore).length > 1 ? el('small', { textContent: 'di ' + R.elenco(autore).join(', ') }) : null,
+      R.autori(autore, ordine).length > 1 ? el('small', { textContent: 'di ' + R.firma(autore, ordine) }) : null,
       dati.some(Boolean) ? el('small', { textContent: dati.filter(Boolean).join(' · ') }) : null,
       extra ? el('small', { textContent: extra }) : null,
       f && (extra || note.some(x => x.k === 'nome')) ? el('small', { textContent: 'File: ' + f.name }) : null,
@@ -42,14 +42,14 @@
     if (f) t.dataset.id = f.id;
     return t;
   }
-  const chiave = v => v.autore ? R.chiaveAutore(v.autore) : '';
+  const chiave = v => v.autore ? R.chiaveAutore(v.autore, v.ordine) : '';
   function perAutore(m) {
     const g = new Map(); for (const v of m) { const k = chiave(v); if (!g.has(k)) g.set(k, []); g.get(k).push(v); }
     return [...g].map(([k, l]) => {
-      const n = k ? R.elenco(l[0].autore)[0] : '', c = n && !n.includes(',') ? M.ordina(n).split(', ') : [n], h = el('h3', { className: k ? '' : 'male' });
+      const n = k ? R.autori(l[0].autore, l[0].ordine)[0] : '', c = n && !n.includes(',') ? M.ordina(n).split(', ') : [n], h = el('h3', { className: k ? '' : 'male' });
       /* Il cognome in grassetto è quello usato per l'ordine: se è sbagliato si vede subito. */
       h.append(...(k ? [c[1] ? c[1] + ' ' : '', el('b', { textContent: c[0] })] : [el('b', { textContent: 'Senza autore' })]), el('small', { textContent: num(l.length, 'libro', 'libri') }));
-      return el('section', { className: 'autore' }, h, el('div', {}, ...l.map(riga)));
+      return el('section', { className: 'autore' }, h, el('div', {}, ...l.map(v => riga(v))));
     });
   }
   /* Le copie dello stesso libro vicine, con quello che serve per scegliere quale tenere. */
@@ -66,15 +66,15 @@
   }
   function voci() {
     const tutto = R.insieme(file, f => schede.get(f.id)), nomi = nomiGiusti();
-    const l = O.libri.filter(b => !b.drive).map(b => ({ b, titolo: b.meta?.title || senzaEst(b.nome), autore: b.meta?.author, note: [], q: 0 }));
+    const l = O.libri.filter(b => !b.drive).map(b => ({ b, titolo: b.meta?.title || senzaEst(b.nome), autore: b.meta?.author, ordine: b.meta?.sort, note: [], q: 0 }));
     for (const f of file) {
       const s = schede.get(f.id), b = O.libri.find(x => x.drive?.id === f.id), m = b?.mod ? b.meta : null;
-      l.push({ f, s, b, titolo: (m ? m.title : s?.titolo) || senzaEst(f.name), autore: m ? m.author : s?.autore, note: R.problemi(f, s, tutto, nomi.get(f.id)), q: b?.mod ? 1 : 2 });
+      l.push({ f, s, b, titolo: (m ? m.title : s?.titolo) || senzaEst(f.name), autore: m ? m.author : s?.autore, ordine: m ? m.sort : s?.ordine, note: R.problemi(f, s, tutto, nomi.get(f.id)), q: b?.mod ? 1 : 2 });
     }
     return l;
   }
   const cfr = (a, b) => a.localeCompare(b, 'it', { sensitivity: 'base', numeric: true });
-  const cognome = v => v.autore ? M.ordina(R.primo(v.autore)) : '';
+  const cognome = v => v.autore ? M.ordina(R.primo(v.autore, v.ordine)) : '';
   function disegna() {
     const l = voci(), rotti = l.filter(v => v.note.length).length, q = piano(cerca).split(/\s+/).filter(Boolean);
     const conta = new Map(); for (const v of l) for (const k of new Set(v.note.map(x => x.k))) conta.set(k, (conta.get(k) || 0) + 1);
@@ -82,7 +82,7 @@
     const m = l.filter(v => (solo === 'tutti' || (tipo ? v.note.some(x => x.k === tipo) : v.note.length)) && q.every(p => piano(`${v.titolo} ${v.autore || ''} ${v.s?.serie || ''} ${v.s?.genere || ''} ${v.f?.name || ''}`).includes(p)));
     m.sort((a, b) => ordine === 'autore' ? cfr(cognome(a), cognome(b)) || cfr(chiave(a), chiave(b)) || cfr(a.titolo, b.titolo) : a.q - b.q || (ordine === 'titolo' ? cfr(a.titolo, b.titolo) : (b.f?.createdTime || '').localeCompare(a.f?.createdTime || '')));
     const elencare = ordine === 'autore' || solo === 'sistemare'; $('griglia').classList.toggle('lista', elencare);
-    $('griglia').replaceChildren(...(solo === 'sistemare' && tipo === 'doppione' ? perCopie(m) : ordine === 'autore' ? perAutore(m) : m.map(elencare ? riga : tessera)));
+    $('griglia').replaceChildren(...(solo === 'sistemare' && tipo === 'doppione' ? perCopie(m) : ordine === 'autore' ? perAutore(m) : m.map(v => elencare ? riga(v) : tessera(v))));
     $('lib-tipi').hidden = solo !== 'sistemare' || !conta.size;
     $('lib-tipi').replaceChildren(...R.TIPI.filter(([k]) => conta.has(k)).map(([k, t]) => el('button', { type: 'button', onclick: () => { tipo = tipo === k ? '' : k; disegna(); }, aria: { pressed: tipo === k } }, t, el('b', { textContent: conta.get(k) }))));
     $('n-sist').textContent = rotti || ''; $('n-sist').hidden = !rotti;
@@ -130,7 +130,7 @@
     g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.imageSmoothingQuality = 'high'; g.drawImage(i.img, 0, 0, c.width, c.height); URL.revokeObjectURL(i.url);
     return M.inBlob(c, 'image/jpeg', .82);
   }
-  const scheda = (f, m, cop, mini) => ({ id: f.id, ver: f.ver, v: R.VERSIONE, titolo: m.title || '', autore: m.author || '', serie: m.series || '', genere: m.tags || '', editore: m.publisher || '', data: m.date || '', lingua: m.lang || '', trama: R.trama(m.desc), cop, mini, guasto: '' });
+  const scheda = (f, m, cop, mini, { fogli = null, riunire = '' } = {}) => ({ id: f.id, ver: f.ver, v: R.VERSIONE, titolo: m.title || '', autore: m.author || '', ordine: m.sort || '', riunire, pagine: fogli, serie: m.series || '', genere: m.tags || '', editore: m.publisher || '', data: m.date || '', lingua: m.lang || '', trama: R.trama(m.desc), cop, mini, guasto: '' });
   /* La prima pagina di un PDF pesante può richiedere minuti: i dati non la aspettano, la copertina arriva dopo. */
   let inGrandi = false;
   const provati = new Set(), grande = f => ePdf(f) && f.size >= 1.5e6, ePdf = f => /pdf$/i.test(f.mimeType) || /\.pdf$/i.test(f.name);
@@ -146,14 +146,14 @@
         const c = js.getDocument(base);
         try {
           const d = await Promise.race([c.promise, guaio]), { info = {}, metadata } = await Promise.race([d.getMetadata(), guaio]);
-          Object.assign(s, scheda(f, M.metaPdf(info, metadata), false, null));
+          Object.assign(s, scheda(f, M.metaPdf(info, metadata), false, null, { fogli: { n: d.numPages, stampa: true } }));
           const foto = Promise.race([M.paginaPdf({ doc: d }, 1, 320, 480), guaio]).then(t => M.inBlob(t, 'image/jpeg', .82)); s.cop = true; provati.add(f.id);
           s.mini = await Promise.race([foto, new Promise(ok => setTimeout(ok, 8000, null))]);
           if (!s.mini) { tardi = true; foto.then(mini => { const o = schede.get(f.id); if (o?.ver === f.ver && !o.mini) { o.mini = mini; DB.indice.metti(o); traPoco(); } }).catch(() => {}).finally(() => c.destroy()); }
         } catch (e) { if (e?.name !== 'PasswordException') throw e; s.guasto = 'Protetto da password'; } finally { guaio.catch(() => {}); if (!tardi) c.destroy(); }
       } else {
         const z = await D.archivio(f), x = await M.scheda(z);
-        Object.assign(s, scheda(f, x.meta, !!x.cop.path, null));
+        Object.assign(s, scheda(f, x.meta, !!x.cop.path, null, x));
         if (s.cop) s.mini = await miniatura(new Blob([await z.files[x.cop.path].async('uint8array')], { type: x.cop.type })).catch(() => null);
       }
     } catch (e) {
@@ -248,7 +248,7 @@
   }
   async function fatto(b, f) {
     b.drive = dati(f); b.salvato = true; b.esempio = false; b.fname = null; O.salva(b, 1);
-    const m = O.finale(b), c = b.vista || b.orig, s = scheda(f, m, !!c, c ? await miniatura(c.blob).catch(() => b.mini) : null);
+    const m = O.finale(b), c = b.vista || b.orig, s = scheda(f, m, !!c, c ? await miniatura(c.blob).catch(() => b.mini) : null, { fogli: b.core.fogli });
     schede.set(f.id, s); DB.indice.metti(s);
     const i = file.findIndex(x => x.id === f.id); if (i < 0) file.push(f); else file[i] = f;
     DB.indice.metti({ id: '#elenco', cartella: cartella.id, file });
@@ -298,7 +298,7 @@
   /* Il nome che avrà il libro aperto con i dati scritti in questo momento. */
   O.nomeAuto = b => {
     if (!automatici() || b.drive.mio || !b.meta) return null; const m = O.finale(b), i = file.find(f => f.id === b.drive.id); if (!i) return null;
-    return R.nomi(file, f => f === i ? { titolo: m.title, autore: m.author } : fresca(f) ? schede.get(f.id) : null).get(i.id) || null;
+    return R.nomi(file, f => f === i ? { titolo: m.title, autore: m.author, ordine: m.sort } : fresca(f) ? schede.get(f.id) : null).get(i.id) || null;
   };
   function segnaNome(f) {
     const i = file.findIndex(x => x.id === f.id); if (i >= 0) file[i] = f;

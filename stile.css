@@ -171,6 +171,7 @@ body:has(#f-libri:focus-visible) :is(#b-carica,#lib-aggiungi){outline:3px solid 
 .c label,#r-pos,legend,#nome label,#altra label{font-weight:600;font-size:14px}
 .c label i{margin-inline-start:6px}
 .grande{font:700 20px/1.3 var(--lib)!important}
+#m-pagine{display:flex;align-items:center;min-height:44px;font-variant-numeric:tabular-nums}
 .due{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:end}
 .c.mod>input,.c.mod>textarea,.c.mod>select{border-color:var(--ink);box-shadow:inset 3px 0 0 var(--rosso)}
 .c .rip{justify-self:start;min-height:0;padding:2px 0;border:0;background:none;font-size:13px;font-weight:400;color:var(--mute);text-align:start;overflow-wrap:anywhere}

@@ -100,8 +100,12 @@
       </div>
       <p id="blocco" class="nota" hidden></p>
       <div class="c" data-k="title"><label for="m-title">Titolo</label><input id="m-title" class="grande"></div>
-      <div class="c" data-k="author"><label for="m-author">Autore <i>più autori: separali con ;</i></label><input id="m-author"></div>
-      <div class="c epub" data-k="sort"><label for="m-sort">Ordina autore come <i>Cognome, Nome</i></label><input id="m-sort"></div>
+      <div class="c" data-k="author"><label for="m-author">Autore <i>più autori: separali con una virgola</i></label><input id="m-author" placeholder="Pinco Pallino, Tizio Caio"></div>
+      <div class="c epub" data-k="sort"><label for="m-sort">Ordina autore come <i>più autori: separati da&nbsp;&amp;</i></label><input id="m-sort" placeholder="Pallino, Pinco &amp; Caio, Tizio"></div>
+      <div class="due">
+        <div class="c" data-k="publisher"><label for="m-publisher">Editore</label><input id="m-publisher"></div>
+        <div class="c"><label for="m-pagine">Pagine <i id="pag-come"></i></label><output id="m-pagine"></output></div>
+      </div>
       <div class="due epub">
         <div class="c" data-k="series"><label for="m-series">Serie</label><input id="m-series"></div>
         <div class="c" data-k="num"><label for="m-num">Volume n.</label><input id="m-num" inputmode="decimal"></div>
@@ -111,10 +115,7 @@
         <div class="c" data-k="lang"><label for="m-lang">Lingua</label><select id="m-lang"></select></div>
         <div class="c" data-k="date"><label for="m-date">Pubblicato <i>anno o AAAA-MM-GG</i></label><input id="m-date" inputmode="numeric"></div>
       </div>
-      <div class="due">
-        <div class="c" data-k="publisher"><label for="m-publisher">Editore</label><input id="m-publisher"></div>
-        <div class="c epub" data-k="isbn"><label for="m-isbn">ISBN</label><input id="m-isbn" inputmode="numeric"></div>
-      </div>
+      <div class="c epub" data-k="isbn"><label for="m-isbn">ISBN</label><input id="m-isbn" inputmode="numeric"></div>
       <div class="c" data-k="tags"><label for="m-tags">Generi <i>separati da ;</i></label><input id="m-tags"></div>
       <div class="c" data-k="desc"><label for="m-desc">Descrizione</label><textarea id="m-desc" rows="5"></textarea></div>
     </form>

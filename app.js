@@ -45,6 +45,8 @@
       const c = b.core = await M.apri(b.blob, b.nome);
       b.kind = c.kind;
       b.meta ??= { ...c.meta };
+      /* Libri rimasti sul banco da quando più autori si separavano con «;». */
+      if (/;/.test(b.meta.author) && b.meta.author !== c.meta.author) { b.meta.author = Regole.firma(b.meta.author); b.meta.sort = b.meta.sort && M.elenco(b.meta.sort).join(' & '); }
       if (c.kind === 'epub') {
         const p = c.cop.path;
         b.orig = p ? await misura(new Blob([await c.zip.files[p].async('uint8array')], { type: c.cop.type })).catch(() => null) : null;
@@ -127,8 +129,11 @@
     $('o-serie').checked = b.opts.serie;
     for (const i of ['blocco', 'blocco2']) { $(i).hidden = !bl; $(i).textContent = bl || ''; }
     for (const e of $('p-dettagli').elements) e.disabled = !!bl;
-    CAMPI.forEach(segna);
+    const { n, stampa } = b.core.fogli || {}; $('m-pagine').textContent = n ? (stampa ? n : 'circa ' + n) : 'Non si sa'; $('pag-come').textContent = !n || b.kind === 'pdf' ? '' : stampa ? 'dell’edizione a stampa' : 'stima';
+    esempioOrdine(); CAMPI.forEach(segna);
   }
+  /* Se l'ordine è vuoto si legge in grigio come andrebbe scritto. */
+  const esempioOrdine = () => { $('m-sort').placeholder = M.ordinaAutori(cur.meta.author) || 'Pallino, Pinco & Caio, Tizio'; };
   function segna(k) {
     const c = document.querySelector(`.c[data-k=${k}]`), o = cur.core.meta[k] || '', mod = (cur.meta[k] || '') !== o;
     c.classList.toggle('mod', mod);
@@ -143,10 +148,10 @@
     b.meta[k] = k === 'desc' ? v : v.replace(/\s+/g, ' ');
     if (!daCampo) $('m-' + k).value = b.meta[k];
     /* L'ordinamento segue l'autore finché non lo si scrive a mano. */
-    if (k === 'author' && b.kind === 'epub' && (!b.meta.sort || b.meta.sort === M.elenco(prima).map(M.ordina).join('; ') || b.meta.sort === b.core.meta.sort)) {
-      b.meta.sort = v === b.core.meta.author ? b.core.meta.sort : M.elenco(v).map(M.ordina).join('; '); $('m-sort').value = b.meta.sort; segna('sort');
+    if (k === 'author' && b.kind === 'epub' && (!b.meta.sort || b.meta.sort === M.ordinaAutori(prima, b.meta.sort) || b.meta.sort === b.core.meta.sort)) {
+      const o = b.core.meta; b.meta.sort = v === o.author && Regole.ordineGiusto(v, o.sort) ? o.sort : M.ordinaAutori(v); $('m-sort').value = b.meta.sort; segna('sort');
     }
-    segna(k); dopo();
+    if (k === 'author') esempioOrdine(); segna(k); dopo();
   }
   function dopo() {
     const b = cur; cambiato(b); barra(); scaffale(); controlli(); if (L.modo === 'lib') libreria();
@@ -154,12 +159,16 @@
     if (b.cop.tipo === 'crea') { clearTimeout(tCop); tCop = setTimeout(() => cambiaCop({}), 350); }
   }
   for (const k of CAMPI) $('m-' + k).addEventListener('input', e => imposta(k, e.target.value, true));
+  /* Chi scrive «;» o «&» per abitudine trova la virgola che vuole il Kobo. */
+  $('m-author').addEventListener('change', e => { if (/;|\s&\s/.test(e.target.value)) sistemaAutori(); });
+  $('m-sort').addEventListener('change', e => { if (/;/.test(e.target.value)) imposta('sort', M.elenco(e.target.value).join(' & ')); });
+  const sistemaAutori = () => { const { author: a, sort: s } = cur.meta; imposta('author', Regole.firma(a, s)); if (cur.kind === 'epub') imposta('sort', M.ordinaAutori(a, s)); };
   $('p-dettagli').addEventListener('submit', e => e.preventDefault());
   $('o-serie').onchange = e => { cur.opts.serie = e.target.checked; dopo(); };
 
   const frase = s => { const t = s.replace(/_/g, ' ').replace(/\s+/g, ' ').trim(), b = t === t.toUpperCase() || t === t.toLowerCase() ? t.toLowerCase() : t; return b.replace(/^[^\p{L}]*\p{L}/u, x => x.toUpperCase()).replace(/([.!?:]\s+)(\p{L})/gu, (_, a, c) => a + c.toUpperCase()); };
   const nomi = s => frase(s).split(' ').map((p, i) => i && /^(de|di|da|del|della|von|van|la|le|e)$/i.test(p) ? p.toLowerCase() : p.replace(/(^|['’.-])(\p{L})/gu, (_, a, c) => a + c.toUpperCase())).join(' ');
-  $('q-maiusc').onclick = () => { imposta('title', frase(cur.meta.title)); imposta('author', M.elenco(cur.meta.author).map(nomi).join('; ')); };
+  $('q-maiusc').onclick = () => { imposta('title', frase(cur.meta.title)); imposta('author', Regole.autori(cur.meta.author, cur.meta.sort).map(nomi).join(', ')); };
   $('q-scambia').onclick = () => { const { title: t, author: a } = cur.meta; imposta('title', a); imposta('author', t); };
   $('q-nome').onclick = () => {
     let n = cur.nome.replace(/(\.kepub)?\.(epub|pdf)$/i, '').replace(/_/g, ' ').replace(/(\s*[\[(][^\])]*[\])])+\s*$/, '').replace(/\s+/g, ' ').trim();
@@ -174,7 +183,7 @@
     return m;
   };
   const nomeSicuro = s => Regole.sicuro(s).slice(0, 190).trim();
-  const daScheda = b => Regole.nomeDa(finale(b).title, b.meta.author) || 'Libro';
+  const daScheda = b => Regole.nomeDa(finale(b).title, b.meta.author, b.meta.sort) || 'Libro';
   /* Un libro che sta già su Drive tiene il suo nome finché non lo si cambia, a meno che i nomi automatici siano accesi. */
   let nomeAuto = () => null;
   const nomeMio = b => b.fname == null ? !!b.drive?.mio : nomeSicuro(b.fname) !== daScheda(b);
@@ -201,7 +210,7 @@
     await Promise.all(['700 60px Literata', '600 40px "Hanken Grotesk"'].map(f => document.fonts.load(f).catch(() => {})));
     const c = M.tela(1200 * scala, 1600 * scala), g = c.getContext('2d'), [, bg, fg, alt] = COLORI[colore];
     g.scale(scala, scala); g.fillStyle = bg; g.fillRect(0, 0, 1200, 1600);
-    const T = m.title || 'Senza titolo', A = M.elenco(m.author).join(', '), S = m.series ? m.series + (m.num ? ', ' + m.num : '') : '', F = '700 $px Literata, Georgia, serif', U = '600 $px "Hanken Grotesk", sans-serif';
+    const T = m.title || 'Senza titolo', A = m.author, S = m.series ? m.series + (m.num ? ', ' + m.num : '') : '', F = '700 $px Literata, Georgia, serif', U = '600 $px "Hanken Grotesk", sans-serif';
     const scrivi = (t, x, y, w, h, max, min, f, col, al = 'left') => { const { s, out } = righe(g, t, f, w, h, max, min); g.fillStyle = col; g.textAlign = al; g.textBaseline = 'top'; out.forEach((r, i) => g.fillText(r, x, y + i * s * 1.1, w)); return out.length * s * 1.1; };
     if (stile === 'campo') {
       g.fillStyle = alt; g.beginPath(); g.arc(1200, 1600, 620, 0, 7); g.fill();
@@ -284,7 +293,7 @@
       if (!n && !vecchio()) q.append(el('p', { textContent: 'In questo libro non ci sono immagini adatte.' }));
     }
   }
-  const segnaInterne = () => { for (const x of $('interne').querySelectorAll('button')) x.setAttribute('aria-pressed', cur.cop.tipo === 'libro' && cur.cop.n === x.dataset.n); };
+  const segnaInterne = () => { for (const x of $('interne').querySelectorAll('button')) x.setAttribute('aria-pressed', cur?.cop.tipo === 'libro' && cur.cop.n === x.dataset.n); };
   const paginaCop = async (b, n) => M.inBlob(await M.paginaPdf(b.core, n, 1440, 1920), 'image/jpeg', .92);
   $('b-npag').onclick = async () => { const n = Math.round(+$('n-pag').value); if (!(n >= 1 && n <= cur.core.pagine)) return avviso(`Scegli una pagina da 1 a ${cur.core.pagine}.`); cambiaCop({ tipo: 'libro', blob: await paginaCop(cur, n), n: 'p' + n }); };
   $('f-img').onchange = e => { if (e.target.files[0]) daFile(e.target.files[0]); e.target.value = ''; };
@@ -297,11 +306,18 @@
   /* ---------- controllo ---------- */
   const SEGNI = { ok: 'M5 12.5l4.5 4.5L19 7.5', fix: 'M5 12.5l4.5 4.5L19 7.5', warn: 'M12 6v8M12 17.6v.4', err: 'M7 7l10 10M17 7L7 17' };
   const icona = s => { const n = 'http://www.w3.org/2000/svg', v = document.createElementNS(n, 'svg'), c = document.createElementNS(n, 'circle'), p = document.createElementNS(n, 'path'); v.setAttribute('viewBox', '0 0 24 24'); v.setAttribute('aria-hidden', 'true'); for (const [k, x] of [['cx', 12], ['cy', 12], ['r', 10.5]]) c.setAttribute(k, x); c.setAttribute('fill', s === 'warn' || s === 'err' ? 'currentColor' : 'none'); c.setAttribute('stroke', 'currentColor'); p.setAttribute('d', SEGNI[s]); p.setAttribute('fill', 'none'); p.setAttribute('stroke', s === 'warn' || s === 'err' ? 'var(--pan)' : 'currentColor'); p.setAttribute('stroke-width', '2.2'); p.setAttribute('stroke-linecap', 'round'); v.append(c, p); return v; };
+  const pagineDi = f => f?.n ? (f.stampa ? '' : 'circa ') + num(f.n, 'pagina', 'pagine') : '';
   const num = (n, u, p) => `${n} ${n === 1 ? u : p}`;
   function esami(b) {
     const m = b.meta, c = b.core, e = c.esame, r = [], di = (s, t, d, vai) => r.push({ s, t, d, vai });
     if (!m.title) di('err', 'Manca il titolo', 'Sul Kobo comparirebbe il nome del file.', 'title');
     if (!m.author && !c.blocco) di('warn', 'Manca l’autore', 'Il libro non si troverà cercando per autore.', 'author');
+    if (m.author && !c.blocco) {
+      const giusto = Regole.firma(m.author, m.sort);
+      if (giusto !== M.pulisci(m.author)) di('warn', 'Autori da scrivere come li legge il Kobo', `Nome e cognome, separati da una virgola: ${giusto}`, 'autori');
+      else if (b.kind === 'epub' && !Regole.ordineGiusto(giusto, m.sort)) di('warn', 'Ordine degli autori da sistemare', `Diventa: ${M.ordinaAutori(m.author, m.sort)}`, 'autori');
+      if (c.riunire) di('fix', Regole.autori(giusto, m.sort).length > 1 ? 'Autori riuniti in un solo campo' : 'Autore messo al primo posto', 'Il Kobo legge solo il primo nome scritto nel libro. Salvando, si vede quello giusto.');
+    }
     if (b.kind === 'epub' && !m.lang) di('warn', 'Manca la lingua', 'Serve per il dizionario e la sillabazione.', 'lang');
     if (Regole.anno(m.date) && !/^\d{4}(-\d\d(-\d\d)?)?$/.test(M.pulisci(m.date))) di('warn', 'Data di pubblicazione non standard', 'Scrivi solo l’anno (1983) oppure AAAA-MM-GG.', 'date');
     if (!c.blocco) {
@@ -342,7 +358,7 @@
     const r = esami(b), n = r.filter(x => x.s === 'err' || (x.s === 'warn' && !/^Controllo i/.test(x.t))).length;
     $('n-avvisi').hidden = !n; $('n-avvisi').textContent = n;
     $('esiti').replaceChildren(...r.map(x => el('li', { className: x.s }, icona(x.s), el('div', {}, el('b', { textContent: x.t }), x.d ? el('small', { textContent: x.d }) : null),
-      x.vai ? el('button', { type: 'button', textContent: x.vai.p ? 'Guarda' : 'Sistema', onclick: () => x.vai.p ? guarda(x.vai.p) : x.vai === 'nome' ? nomina(nomeFile(cur).replace(/(\.kepub)?\.(epub|pdf)$/i, '')) : x.vai === 'copertina' ? mostra('copertina') : (mostra('dettagli'), $('m-' + x.vai).focus()) }) : null)));
+      x.vai ? el('button', { type: 'button', textContent: x.vai.p ? 'Guarda' : 'Sistema', onclick: () => x.vai.p ? guarda(x.vai.p) : x.vai === 'autori' ? sistemaAutori() : x.vai === 'nome' ? nomina(nomeFile(cur).replace(/(\.kepub)?\.(epub|pdf)$/i, '')) : x.vai === 'copertina' ? mostra('copertina') : (mostra('dettagli'), $('m-' + x.vai).focus()) }) : null)));
     $('o-ripara').checked = b.opts.ripara; $('o-leggere').checked = b.opts.leggere;
   }
   $('o-ripara').onchange = e => { cur.opts.ripara = e.target.checked; cambiato(cur); controlli(); if (L.modo === 'pag') sezione(); };
@@ -441,7 +457,7 @@
     const b = cur, m = finale(b), c = b.vista || b.orig, u = c?.url;
     $('lib').replaceChildren(el('header', {}, el('span', { textContent: 'La mia libreria' }), el('span', { textContent: b.kind.toUpperCase() })),
       el('figure', {}, u ? el('img', { src: u, alt: 'Copertina' }) : el('div', { className: 'manca', textContent: 'Senza copertina: il Kobo mostrerà un riquadro vuoto' })),
-      el('div', {}, el('h3', { textContent: m.title || nomeFile(b) }), el('p', { textContent: M.elenco(m.author).join(', ') || 'Autore sconosciuto' }), el('small', { textContent: [m.series && m.series + (m.num ? ' ' + m.num : ''), m.publisher, m.date.slice(0, 4), peso(b.blob.size)].filter(Boolean).join(' · ') })));
+      el('div', {}, el('h3', { textContent: m.title || nomeFile(b) }), el('p', { textContent: m.author || 'Autore sconosciuto' }), el('small', { textContent: [m.series && m.series + (m.num ? ' ' + m.num : ''), m.publisher, pagineDi(b.core.fogli), m.date.slice(0, 4), peso(b.blob.size)].filter(Boolean).join(' · ') })));
     $('dove').textContent = 'Come apparirà nella libreria'; $('attesa').hidden = true; $('capitolo').dataset.id = ''; $('capitolo').replaceChildren(new Option('Copertina e dettagli'));
   }
   function modi() {
@@ -496,7 +512,7 @@
     await pronto(b); const m = finale(b), c = await copertina(b), k = b.core, uguale = Object.keys(k.meta).every(x => (m[x] || '') === (k.meta[x] || ''));
     if (k.kind === 'pdf') return k.blocco || (!c && uguale) ? b.blob : M.salvaPdf(k, { meta: m, cop: c, pdfCop: b.opts.pdfCop });
     await b.pEsame; if (b.opts.leggere && !k.leggere) await M.alleggerisci(k);
-    const serve = c || !uguale || !k.mimetypeOk || k.senzaContainer || k.opfRiparato || (b.opts.ripara && (k.esame.rotti.size || k.esame.persi.length)) || (b.opts.leggere && k.leggere.size);
+    const serve = c || !uguale || !k.mimetypeOk || k.senzaContainer || k.opfRiparato || k.riunire || (b.opts.ripara && (k.esame.rotti.size || k.esame.persi.length)) || (b.opts.leggere && k.leggere.size);
     return serve ? M.salvaEpub(k, { meta: m, cop: c, ripara: b.opts.ripara, leggere: b.opts.leggere }) : b.blob;
   }
   function barra() {
@@ -554,7 +570,7 @@
   /* ---------- ciò che serve alla Libreria ---------- */
   history.replaceState({ v: 'libreria' }, '');
   self.Officina = {
-    M, $, el, mem, peso, num, iOS, DB, L, avviso, chiedi, spiega, passo, nuovo, pronto, copertina, salva, scegli, togli, daSalvare, aggiungi, esempio, prodotto, finale, nomeFile, nomeMio, mostra, misura, occupato, scaffale, barra, vai, inBanco, VIETATI,
+    M, $, el, mem, peso, num, iOS, DB, L, avviso, chiedi, spiega, passo, nuovo, pronto, copertina, salva, scegli, togli, daSalvare, aggiungi, esempio, prodotto, finale, nomeFile, nomeMio, pagineDi, mostra, misura, occupato, scaffale, barra, vai, inBanco, VIETATI,
     get cur() { return cur; }, get libri() { return libri; }, set suVista(f) { suVista = f; }, set nomeAuto(f) { nomeAuto = f; },
     async riprendi() { mostra('anteprima'); modi(); telaio(); libri = (await DB.tutti() || []).sort((a, b) => a.quando - b.quando); },
   };

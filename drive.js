@@ -150,8 +150,8 @@ const Drive = (() => {
     const ind = inizio >= da ? coda.subarray(inizio - da, inizio - da + lungo) : await pezzo(f, inizio, inizio + lungo - 1), w = new DataView(ind.buffer, ind.byteOffset, ind.length), files = {};
     for (let i = 0; i + 46 <= ind.length && w.getUint32(i, true) === 0x02014b50;) {
       const n = w.getUint16(i + 28, true), x = w.getUint16(i + 30, true), c = w.getUint16(i + 32, true), nome = new TextDecoder().decode(ind.subarray(i + 46, i + 46 + n));
-      const voce = { metodo: w.getUint16(i + 10, true), dentro: w.getUint32(i + 20, true), da: w.getUint32(i + 42, true), n };
-      files[nome] = { dir: nome.endsWith('/'), async: () => estrai(voce) };
+      const voce = { metodo: w.getUint16(i + 10, true), dentro: w.getUint32(i + 20, true), interi: w.getUint32(i + 24, true), da: w.getUint32(i + 42, true), n };
+      files[nome] = { dir: nome.endsWith('/'), compressi: voce.dentro, interi: voce.interi, async: () => estrai(voce) };
       i += 46 + n + x + c;
     }
     async function estrai(z) {

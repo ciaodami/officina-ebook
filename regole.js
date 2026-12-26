@@ -12,14 +12,22 @@ const Regole = (() => {
   const CODA = /^(jr|sr|ii|iii|iv|ph\.?\s?d|m\.?d)\.?$/i;
 
   /* ---------- autore ---------- */
-  const pezzi = n => n.split(',').map(pulisci).filter(p => p && !CODA.test(p));
+  /* Più autori si scrivono come li vuole il Kobo: «Pinco Pallino, Tizio Caio». Si capiscono anche «;» e «&», che altri programmi usano. */
+  const pezzi = n => n.split(',').map(pulisci).filter(Boolean).reduce((r, p) => { if (CODA.test(p) && r.length) r[r.length - 1] += ', ' + p; else r.push(p); return r; }, []);
   const girato = p => p.length === 2 && (!p[0].includes(' ') || !p[1].includes(' '));
-  /* Il primo autore, scritto «Nome Cognome» anche se nel libro è «Cognome, Nome». */
-  function primo(a) { const n = elenco(a)[0] || '', p = pezzi(n); return girato(p) ? p[1] + ' ' + p[0] : n; }
-  const chiaveAutore = a => chiaro(primo(a)).split(' ').sort().join(' ');
-  function autoreStorto(a) {
-    const l = elenco(a), tutti = l.flatMap(pezzi).map(chiaro);
-    return l.some(n => pezzi(n).length > 1 || /\s&\s|_|\d{3}/.test(n) || urlato(n)) || new Set(tutti).size < tutti.length;
+  /* «Dicker, Joël» è una persona, «Fruttero, Lucentini» sono due: lo dice solo l'ordine, che per due autori contiene «&». */
+  const autori = (a, ordine) => { const l = pulisci(a).split(/\s*;\s*|\s+&\s+/), due = l.length < 2 && / & /.test(ordine); return l.flatMap(x => { const p = pezzi(x); return !due && girato(p) ? [p.join(', ')] : p; }); };
+  /* «Cognome, Nome» diventa «Nome Cognome». */
+  const dritto = n => { const p = pezzi(n); return girato(p) ? p[1] + ' ' + p[0] : n; };
+  const unici = l => l.filter((n, i) => l.findIndex(x => chiaro(x) === chiaro(n)) === i);
+  const firma = (a, ordine) => unici(autori(a, ordine).map(dritto)).join(', ');
+  const primo = (a, ordine) => dritto(autori(a, ordine)[0] || '');
+  /* L'ordine di più autori è «Pallino, Pinco & Caio, Tizio»: una voce per ciascuno. */
+  const ordineGiusto = (a, ordine) => { const n = autori(a, ordine).length; return n < 2 || !/;/.test(ordine) && pulisci(ordine).split(' & ').filter(Boolean).length === n; };
+  const chiaveAutore = (a, ordine) => chiaro(primo(a, ordine)).split(' ').sort().join(' ');
+  function autoreStorto(a, ordine) {
+    const l = autori(a, ordine);
+    return /;|\s&\s|_|\d{3}/.test(a) || l.some(n => girato(pezzi(n)) || urlato(n)) || unici(l).length < l.length || l.length > 2 && l.every(n => !n.includes(' '));
   }
 
   /* ---------- titolo ---------- */
@@ -34,7 +42,9 @@ const Regole = (() => {
   /* ---------- nome del file: «Titolo - Autore» ---------- */
   const sicuro = s => s.replace(/\s*:/g, '.').replace(/\s*\|\s*/g, ' - ').replace(/\s*[\\/]\s*/g, '-').replace(/["?<>*\x00-\x1f]/g, '').replace(/\.{2,}(?=\s)/g, '.').replace(/\s+/g, ' ').replace(/^[\s.-]+|[\s.-]+$/g, '');
   const corto = (s, n) => s.length <= n ? s : s.slice(0, n).replace(/\s+\S*$/, '').replace(/[\s.,;-]+$/, '');
-  const nomeDa = (titolo, autore) => [corto(sicuro((titolo || '').replace(EDIZIONE, '')), 120), corto(sicuro(primo(autore)), 60)].filter(Boolean).join(' - ');
+  /* Nel nome del file entrano gli autori che ci stanno per intero. */
+  const firmaBreve = (a, ordine) => firma(a, ordine).split(', ').reduce((r, n) => !r ? n : r.length + n.length < 98 ? r + ', ' + n : r, '');
+  const nomeDa = (titolo, autore, ordine) => [corto(sicuro((titolo || '').replace(EDIZIONE, '')), 120), corto(sicuro(firmaBreve(autore, ordine)), 100)].filter(Boolean).join(' - ');
   const forma = n => n.normalize('NFC').toLowerCase().replace(/[’‘`]/g, "'").replace(/\s+/g, ' ');
   const uguali = (a, b) => forma(a) === forma(b);
   const affidabile = (f, s) => !!s && !s.guasto && !!pulisci(s.autore) && !IGNOTO.test(pulisci(s.autore)) && !titoloRotto(s.titolo, s.autore, f.name);
@@ -47,7 +57,7 @@ const Regole = (() => {
     for (const f of file) {
       const s = scheda(f);
       if (f.appProperties?.nome === 'mio' || f.capabilities?.canEdit === false || !affidabile(f, s)) { presi.add(posto(f) + forma(f.name)); continue; }
-      const base = nomeDa(s.titolo, s.autore), e = estDi(f), k = posto(f) + forma(base + e);
+      const base = nomeDa(s.titolo, s.autore, s.ordine), e = estDi(f), k = posto(f) + forma(base + e);
       if (!gruppi.has(k)) gruppi.set(k, { base, l: [] }); gruppi.get(k).l.push({ f, e });
     }
     for (const { base, l } of gruppi.values()) {
@@ -64,16 +74,16 @@ const Regole = (() => {
   const anno = d => { const y = +(/^(\d{4})/.exec(d || '') || [])[1]; return y >= 1000 && y <= new Date().getFullYear() + 2 ? y : 0; };
   const trama = d => (d || '').trim().length > 24 && /\s/.test(d.trim());
   /* Se tra i generi c'è l'autore, sono parole chiave messe dall'editore: non dicono che libro è. */
-  const genereStorto = (g, a) => { const n = new Set(elenco(a).flatMap(x => chiaro(x).split(' '))); return elenco(g).some(x => chiaro(x).split(' ').every(p => p.length > 2 && n.has(p))); };
-  const libro = s => s?.titolo && !s.guasto ? chiaro(s.titolo.replace(EDIZIONE, '')) + '|' + chiaveAutore(s.autore) : '';
+  const genereStorto = (g, a) => { const n = new Set(autori(a).flatMap(x => chiaro(x).split(' '))); return elenco(g).some(x => chiaro(x).split(' ').every(p => p.length > 2 && n.has(p))); };
+  const libro = s => s?.titolo && !s.guasto ? chiaro(s.titolo.replace(EDIZIONE, '')) + '|' + chiaveAutore(s.autore, s.ordine) : '';
   /* Quello che si vede solo guardando tutta la libreria insieme. */
   function insieme(file, scheda) {
-    const libri = new Map(), autori = new Map();
+    const libri = new Map(), scritti = new Map();
     for (const f of file) {
       const s = scheda(f); if (!s) continue; const k = libro(s); if (k) libri.set(k, (libri.get(k) || 0) + 1);
-      const a = elenco(s.autore)[0]; if (a) { const c = chiaveAutore(s.autore); if (!autori.has(c)) autori.set(c, new Map()); const m = autori.get(c); m.set(a, (m.get(a) || 0) + 1); }
+      const a = autori(s.autore, s.ordine)[0]; if (a) { const c = chiaveAutore(s.autore, s.ordine); if (!scritti.has(c)) scritti.set(c, new Map()); const m = scritti.get(c); m.set(a, (m.get(a) || 0) + 1); }
     }
-    return { libri, autori };
+    return { libri, autori: scritti };
   }
   /* Ogni voce: k = tipo, t = testo, poco = informazione che manca ma non rovina il libro. */
   function problemi(f, s, tutto, nome) {
@@ -81,7 +91,7 @@ const Regole = (() => {
     if (s?.guasto) di('guasto', s.guasto);
     else if (s) {
       if (titoloRotto(s.titolo, s.autore, f.name)) di('titolo', 'Titolo da sistemare'); else if (EDIZIONE.test(s.titolo) || urlato(s.titolo)) di('titolo', 'Titolo da ripulire');
-      if (!s.autore || IGNOTO.test(s.autore)) di('autore', 'Senza autore'); else if (autoreStorto(s.autore)) di('autore', 'Autore da sistemare'); else if (tutto?.autori.get(chiaveAutore(s.autore))?.size > 1) di('autore', 'Autore scritto in più modi');
+      if (!s.autore || IGNOTO.test(s.autore)) di('autore', 'Senza autore'); else if (autoreStorto(s.autore, s.ordine)) di('autore', 'Autore da sistemare'); else if (s.riunire) di('autore', s.riunire); else if (!/pdf$/i.test(f.mimeType || f.name) && !ordineGiusto(s.autore, s.ordine)) di('autore', 'Ordine degli autori da sistemare'); else if (tutto?.autori.get(chiaveAutore(s.autore, s.ordine))?.size > 1) di('autore', 'Autore scritto in più modi');
       if (tutto?.libri.get(libro(s)) > 1) di('doppione', 'Forse è un doppione');
       if (!s.cop) di('copertina', 'Senza copertina');
       if (genereStorto(s.genere, s.autore)) di('genere', 'Genere da sistemare');
@@ -91,6 +101,6 @@ const Regole = (() => {
     return p;
   }
   /* Cambia quando la scheda di un libro contiene cose nuove: quelle vecchie si rileggono da sole. */
-  const VERSIONE = 2;
-  return { TIPI, VERSIONE, libro, elenco, piano, chiaro, senzaEst, sicuro, nomeDa, primo, chiaveAutore, anno, trama, nomi, insieme, problemi, uguali };
+  const VERSIONE = 3;
+  return { TIPI, VERSIONE, libro, elenco, piano, chiaro, senzaEst, sicuro, nomeDa, autori, dritto, firma, autoreStorto, ordineGiusto, primo, chiaveAutore, anno, trama, nomi, insieme, problemi, uguali };
 })();

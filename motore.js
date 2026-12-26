@@ -164,12 +164,26 @@ const Motore = (() => {
     b.blob = blob;
     b.mimetypeOk = b.nomi[0] === 'mimetype' && (await b.leggi('mimetype')).t === 'application/epub+zip';
     b.toc = await indice(b.st, b.leggi).catch(() => []);
+    b.fogli = await fogli(b).catch(() => null);
     b.cop = await trovaCopertina(b);
     return b;
   }
 
   /* Solo scheda e copertina: basta alla Libreria, che legge gli archivi a distanza. */
-  async function scheda(zip) { const b = await leggiScheda(zip); b.cop = await trovaCopertina(b, true); return b; }
+  async function scheda(zip) { const b = await leggiScheda(zip); b.fogli = await fogli(b).catch(() => null); b.cop = await trovaCopertina(b, true); return b; }
+
+  /* Quante pagine ha: quelle dell'edizione a stampa se il libro le riporta, altrimenti la stima che usano
+     Adobe e i lettori con il suo motore: una pagina ogni 1024 byte compressi di testo. */
+  async function fogli(b) {
+    const { nav, ncx, spine } = b.st, max = l => l.length > 9 ? Math.max(0, ...l.filter(x => /^\d{1,4}$/.test(x)).map(Number)) : 0;
+    const legge = async (x, f) => x?.ok ? max(f(docDa((await b.leggi(x.path)).t))) : 0;
+    const n = await legge(nav, d => [...d.getElementsByTagNameNS('*', 'nav')].filter(e => /page-list/.test(e.getAttributeNS(EP, 'type') || e.getAttribute('epub:type') || '')).flatMap(e => [...e.querySelectorAll('a')].map(a => a.textContent.trim())))
+      || await legge(ncx, d => [...d.getElementsByTagNameNS('*', 'pageTarget')].map(e => e.getAttribute('value') || e.textContent.trim()));
+    if (n > 9) return { n, stampa: true };
+    /* Un capitolo salvato senza compressione conterebbe più del doppio. */
+    const byte = f => { const c = f._data?.compressedSize ?? f.compressi, u = f._data?.uncompressedSize ?? f.interi; return c && c === u ? c * .4 : c || 0; };
+    return { n: spine.reduce((s, { item: i }) => i.ok ? s + Math.ceil(byte(b.zip.files[i.path]) / 1024) : s, 0), stampa: false };
+  }
 
   async function leggiScheda(zip) {
     const nomi = Object.keys(zip.files).filter(n => !zip.files[n].dir);
@@ -211,6 +225,8 @@ const Motore = (() => {
     b.st = struttura(d, b.opfPath, ha);
     if (!b.st.spine.length) throw new Problema('Il libro non contiene capitoli leggibili.');
     b.meta = leggiMeta(d);
+    /* Il Kobo legge solo il primo «creator»: gli altri autori, o l'autore che viene dopo il traduttore, lì non si vedono. */
+    const aut = autoriDi(d); b.riunire = aut.length > 1 ? 'Sul Kobo si vede solo un autore' : aut[0] !== eli(d, 'creator')[0] ? 'Sul Kobo si vede un altro nome' : '';
     return b;
   }
 
@@ -258,8 +274,9 @@ const Motore = (() => {
     const descr = eli(d, 'description')[0]?.textContent.trim() || '';
     return {
       title: pulisci(principale(d)?.textContent),
-      author: a.map(e => pulisci(e.textContent)).join('; '),
-      sort: a.map(e => pulisci(attr(e, 'file-as') || affina(d, e, 'file-as')[0]?.textContent)).filter(Boolean).join('; '),
+      author: unisci(a.map(e => pulisci(e.textContent))),
+      /* Calibre ripete l'ordine completo su un autore solo: in quel caso vale quello. */
+      sort: (l => l.find(x => x.includes(' & ')) || (a.length > 1 ? l.map((x, i) => x || ordina(pulisci(a[i].textContent))).join(' & ') : l[0] || ''))(a.map(e => pulisci(attr(e, 'file-as') || affina(d, e, 'file-as')[0]?.textContent))),
       series: pulisci(nome('calibre:series') || coll?.textContent),
       num: pulisci(nome('calibre:series_index') || (coll && affina(d, coll, 'group-position')[0]?.textContent)).replace(/\.0+$/, ''),
       publisher: pulisci(eli(d, 'publisher')[0]?.textContent),
@@ -271,6 +288,7 @@ const Motore = (() => {
     };
   }
 
+  const unisci = l => l.length > 1 ? Regole.firma(l.map(Regole.dritto).join('; ')) : l[0] || '';
   const elenco = s => (s || '').split(';').map(pulisci).filter(Boolean);
   const oraIso = () => new Date().toISOString().replace(/\.\d+Z$/, 'Z');
 
@@ -293,18 +311,19 @@ const Motore = (() => {
       const t = principale(d) || dc('title', '');
       t.textContent = m.title; affina(d, t, 'file-as').forEach(x => x.remove()); viaNome('calibre:title_sort');
     }
-    if (m.author !== o.author || m.sort !== o.sort) {
-      const vecchi = autoriDi(d), dopo = vecchi.length ? vecchi[vecchi.length - 1].nextSibling : null, ord = elenco(m.sort);
-      const segna = d.createComment(''); casa.insertBefore(segna, dopo && dopo.parentNode === casa ? dopo : null);
+    if (m.author !== o.author || m.sort !== o.sort || b.riunire) {
+      /* Un solo «creator», e per primo: il Kobo non guarda gli altri. */
+      const vecchi = autoriDi(d), prima = eli(d, 'creator')[0];
+      const segna = d.createComment(''); casa.insertBefore(segna, prima?.parentNode === casa ? prima : null);
       vecchi.forEach(togli);
-      elenco(m.author).forEach((n, i) => {
-        const e = dc('creator', n, segna), f = ord[i] || ordina(n);
+      if (m.author) {
+        const e = dc('creator', m.author, segna), f = m.sort || ordinaAutori(m.author);
         if (b.v3) {
           const id = idLibero('autore'); e.setAttribute('id', id);
           meta({ refines: '#' + id, property: 'role', scheme: 'marc:relators' }, 'aut');
           meta({ refines: '#' + id, property: 'file-as' }, f);
         } else { e.setAttributeNS(OPF, 'opf:role', 'aut'); e.setAttributeNS(OPF, 'opf:file-as', f); }
-      });
+      }
       segna.remove();
     }
     if (m.series !== o.series || m.num !== o.num) {
@@ -356,6 +375,8 @@ const Motore = (() => {
     while (i > 1 && /^(de|di|da|del|della|dello|dei|degli|dal|dalla|la|lo|le|li|van|von|der|den|du|des|mc|st\.?|san)$/i.test(p[i - 1])) i--;
     return p.slice(i).join(' ') + ', ' + p.slice(0, i).join(' ');
   }
+
+  const ordinaAutori = (a, ordine) => Regole.autori(a, ordine).map(ordina).join(' & ');
 
   /* ---------- EPUB: controllo del contenuto ---------- */
   async function esamina(b, avanza) {
@@ -505,7 +526,7 @@ ${v3 ? '<!DOCTYPE html>' : DOCTYPE2}
     let doc;
     try { doc = await js.getDocument({ data: dati.slice(), isEvalSupported: false }).promise; }
     catch (e) { throw new Problema(e?.name === 'PasswordException' ? 'Il PDF è protetto da password: aprilo e salvane una copia senza password, poi ricaricalo.' : 'Il PDF è danneggiato e non riesco ad aprirlo.'); }
-    const b = { kind: 'pdf', blob, dati, doc, pagine: doc.numPages, blocco: '' };
+    const b = { kind: 'pdf', blob, dati, doc, pagine: doc.numPages, fogli: { n: doc.numPages, stampa: true }, blocco: '' };
     try { const { PDFDocument } = await lib('pdflib'); await PDFDocument.load(dati, { updateMetadata: false }); }
     catch (e) { b.blocco = /encrypt/i.test(e.message) ? 'Questo PDF è protetto contro le modifiche: puoi vederlo, rinominarlo e inviarlo, ma dettagli e copertina restano quelli originali.' : 'La struttura di questo PDF non permette modifiche: puoi vederlo, rinominarlo e inviarlo così com’è.'; }
     const { info = {}, metadata: x } = await doc.getMetadata().catch(() => ({}));
@@ -518,7 +539,7 @@ ${v3 ? '<!DOCTYPE html>' : DOCTYPE2}
   function metaPdf(info, x) {
     const g = k => { const v = x?.get?.(k); return pulisci(Array.isArray(v) ? v.join('; ') : v); };
     return {
-      title: pulisci(info.Title) || g('dc:title'), author: pulisci(info.Author) || g('dc:creator'), sort: '', series: '', num: '',
+      title: pulisci(info.Title) || g('dc:title'), author: pulisci(info.Author) || unisci([x?.get?.('dc:creator') || []].flat().map(pulisci)), sort: '', series: '', num: '',
       publisher: g('dc:publisher'), date: g('dc:date').replace(/T.*$/, ''), lang: pulisci(info.Language) || g('dc:language'), isbn: '',
       tags: elenco((pulisci(info.Keywords) || g('dc:subject')).replace(/,/g, ';')).join('; '), desc: (info.Subject || '').trim() || g('dc:description'),
     };
@@ -536,7 +557,7 @@ ${v3 ? '<!DOCTYPE html>' : DOCTYPE2}
     const li = (t, v) => v.map(x => `<rdf:li${t === 'Alt' ? ' xml:lang="x-default"' : ''}>${esc(x)}</rdf:li>`).join('');
     const c = (n, t, v) => v.length ? `<dc:${n}><rdf:${t}>${li(t, v)}</rdf:${t}></dc:${n}>` : '';
     return `<?xpacket begin="\uFEFF" id="W5M0MpCehiHzreSzNTczkc9d"?><x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmlns:dc="${DC}" xmlns:pdf="http://ns.adobe.com/pdf/1.3/"><dc:format>application/pdf</dc:format>` +
-      c('title', 'Alt', [m.title].filter(Boolean)) + c('creator', 'Seq', elenco(m.author)) + c('description', 'Alt', [m.desc].filter(Boolean)) + c('publisher', 'Bag', elenco(m.publisher)) +
+      c('title', 'Alt', [m.title].filter(Boolean)) + c('creator', 'Seq', Regole.autori(m.author)) + c('description', 'Alt', [m.desc].filter(Boolean)) + c('publisher', 'Bag', elenco(m.publisher)) +
       c('subject', 'Bag', elenco(m.tags)) + c('language', 'Bag', [m.lang].filter(Boolean)) + c('date', 'Seq', [m.date].filter(Boolean)) +
       (m.tags ? `<pdf:Keywords>${esc(m.tags)}</pdf:Keywords>` : '') + `</rdf:Description></rdf:RDF></x:xmpmeta><?xpacket end="w"?>`;
   };
@@ -544,7 +565,7 @@ ${v3 ? '<!DOCTYPE html>' : DOCTYPE2}
   async function salvaPdf(b, { meta: m, cop, pdfCop }) {
     const L = await lib('pdflib'), d = await L.PDFDocument.load(b.dati, { updateMetadata: false }), N = L.PDFName.of;
     if (Object.keys(m).some(k => m[k] !== b.meta[k])) {
-      d.setTitle(m.title); d.setAuthor(elenco(m.author).join('; ')); d.setSubject(m.desc); d.setKeywords([elenco(m.tags).join('; ')]);
+      d.setTitle(m.title); d.setAuthor(m.author); d.setSubject(m.desc); d.setKeywords([elenco(m.tags).join('; ')]);
       if (m.lang) d.setLanguage(m.lang);
       d.setModificationDate(new Date());
       const s = d.context.stream(new TextEncoder().encode(xmp(m)), { Type: 'Metadata', Subtype: 'XML' });
@@ -570,5 +591,5 @@ ${v3 ? '<!DOCTYPE html>' : DOCTYPE2}
     throw new Problema(/\.acsm$/i.test(nome) ? 'I file .acsm sono ricevute di Adobe, non libri: aprili con Adobe Digital Editions.' : 'Formato non riconosciuto: qui puoi caricare solo EPUB e PDF.');
   }
 
-  return { Problema, lib, apri, scheda, metaPdf, esamina, alleggerisci, vista, salvaEpub, salvaPdf, paginaPdf, tela, inBlob, ordina, elenco, pulisci, risolvi, versoHtml, immagini, eImg, base, XL };
+  return { Problema, lib, apri, scheda, metaPdf, esamina, alleggerisci, vista, salvaEpub, salvaPdf, paginaPdf, tela, inBlob, ordina, ordinaAutori, elenco, pulisci, risolvi, versoHtml, immagini, eImg, base, XL };
 })();
