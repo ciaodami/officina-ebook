@@ -19,7 +19,7 @@ Per l'iPhone: «Google Drive» > «Collega l'iPhone o un altro dispositivo», in
 ## Ordine, dati mancanti, nomi dei file
 
 - **Autore** mette i libri in elenco sotto il loro autore. Il cognome usato per l'ordine è in grassetto: se è quello sbagliato («Di Luca **Danilo**»), nel libro nome e cognome sono scambiati.
-- **Da sistemare** conta i libri per tipo di problema: titolo, autore, doppioni, copertina, genere, editore, data, lingua, descrizione, nome del file. Aprendo un libro da un filtro si arriva al campo da riempire.
+- **Da sistemare** conta i libri per tipo di problema: titolo, autore, doppioni, copertina, genere, editore, data, lingua, descrizione, nome del file. Aprendo un libro da un filtro si arriva al campo da riempire. Il filtro «Doppioni» mette vicine le copie dello stesso libro e permette di spostarle nel cestino di Drive (mai di eliminarle per sempre), con «Annulla». Lo stesso comando è in Controllo per ogni libro.
 - **Nomi dei file** («Google Drive» > «Nomi dei file»): i file prendono il nome «Titolo - Autore». La prima volta l'app mostra l'elenco e chiede conferma, poi continua da sola a ogni aggiornamento e salvataggio. Restano fuori i libri con titolo o autore da correggere e quelli a cui il nome è stato dato a mano. «Rimetti i nomi di prima» annulla.
 
 ## Sicurezza

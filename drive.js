@@ -1,7 +1,7 @@
 /* Collegamento diretto a Google Drive. Non tocca l'interfaccia.
    Il permesso arriva dal ponte (ponte.gs), poi si parla con l'API di Drive senza intermediari. */
 const Drive = (() => {
-  const C = self.OFFICINA, CAMPI = 'id,name,mimeType,size,md5Checksum,sha256Checksum,headRevisionId,modifiedTime,createdTime,parents,trashed,webViewLink,capabilities/canEdit,appProperties';
+  const C = self.OFFICINA, CAMPI = 'id,name,mimeType,size,md5Checksum,sha256Checksum,headRevisionId,modifiedTime,createdTime,parents,trashed,webViewLink,capabilities/canEdit,capabilities/canTrash,appProperties';
   const CARTELLA = 'application/vnd.google-apps.folder';
 
   class Errore extends Error { constructor(tipo, testo) { super(testo); this.tipo = tipo; } }
@@ -200,10 +200,13 @@ const Drive = (() => {
   }
   /* `mio`: il nome l'ha scelto l'utente e i nomi automatici non lo toccano. Il segno sta su Drive, così vale su tutti i dispositivi. */
   const segno = mio => mio === undefined ? {} : { appProperties: { nome: mio ? 'mio' : null } };
-  const rinomina = async (id, nome, mio) => { const f = await (await chiama(`${C.api}/files/${id}?fields=${CAMPI}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json; charset=UTF-8' }, body: JSON.stringify({ ...(nome ? { name: nome } : {}), ...segno(mio) }) })).json(); return { ...f, size: +f.size || 0, ver: versione(f) }; };
+  const ritocca = async (id, dati) => { const f = await (await chiama(`${C.api}/files/${id}?fields=${CAMPI}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json; charset=UTF-8' }, body: JSON.stringify(dati) })).json(); return { ...f, size: +f.size || 0, ver: versione(f) }; };
+  const rinomina = (id, nome, mio) => ritocca(id, { ...(nome ? { name: nome } : {}), ...segno(mio) });
+  /* Solo il cestino, mai l'eliminazione definitiva: Google tiene il file 30 giorni e si può rimettere. */
+  const cestina = (id, si = true) => ritocca(id, { trashed: si });
 
   const versioni = async id => ((await (await chiama(`${C.api}/files/${id}/revisions?pageSize=200&fields=revisions(id,modifiedTime,size)`)).json()).revisions || []).reverse();
   const versioneVecchia = async (id, r) => (await chiama(`${C.api}/files/${id}/revisions/${encodeURIComponent(r)}?alt=media`)).blob();
 
-  return { Errore, CARTELLA, collegato: () => !!ponte, chi: () => ponte?.chi || '', indirizzoValido, chiaveNuova, script, codice, leggiCodice, collega, scollega, cartelle, file, elenco, scarica, pezzo, archivio, invia, rinomina, versioni, versioneVecchia, versione, sha };
+  return { Errore, CARTELLA, collegato: () => !!ponte, chi: () => ponte?.chi || '', indirizzoValido, chiaveNuova, script, codice, leggiCodice, collega, scollega, cartelle, file, elenco, scarica, pezzo, archivio, invia, rinomina, cestina, versioni, versioneVecchia, versione, sha };
 })();

@@ -92,5 +92,5 @@ const Regole = (() => {
   }
   /* Cambia quando la scheda di un libro contiene cose nuove: quelle vecchie si rileggono da sole. */
   const VERSIONE = 2;
-  return { TIPI, VERSIONE, elenco, piano, chiaro, senzaEst, sicuro, nomeDa, primo, chiaveAutore, anno, trama, nomi, insieme, problemi, uguali };
+  return { TIPI, VERSIONE, libro, elenco, piano, chiaro, senzaEst, sicuro, nomeDa, primo, chiaveAutore, anno, trama, nomi, insieme, problemi, uguali };
 })();

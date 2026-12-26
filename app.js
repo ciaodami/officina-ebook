@@ -504,7 +504,7 @@
     const n = nomeFile(b), e = n.match(/(\.kepub)?\.(epub|pdf)$/i)?.[0] || '', s = $('esito');
     $('est').textContent = e; if (document.activeElement !== $('nomefile')) $('nomefile').value = e ? n.slice(0, -e.length) : n;
     $('b-nome').hidden = $('nomefile').value === daScheda(b) || b.fname == null && !!b.drive && !!nomeAuto(b);
-    $('b-invia').textContent = b.drive ? 'Salva su Drive' : 'Aggiungi a Drive'; $('b-togli').textContent = b.drive ? 'Annulla le modifiche e chiudi' : 'Togli questo libro dal banco'; $('b-versioni').hidden = !b.drive; $('b-togli').hidden = !!b.drive && !b.mod;
+    $('b-invia').textContent = b.drive ? 'Salva su Drive' : 'Aggiungi a Drive'; $('b-togli').textContent = b.drive ? 'Annulla le modifiche e chiudi' : 'Togli questo libro dal banco'; $('b-versioni').hidden = $('b-cestino').hidden = !b.drive; $('b-togli').hidden = !!b.drive && !b.mod;
     s.replaceChildren(b.drive ? (b.mod ? 'Modifiche da salvare.' : b.salvato ? 'Salvato su Drive.' : '') : b.esempio ? '' : 'Non ancora su Drive.');
   }
   $('nomefile').oninput = e => { cur.fname = e.target.value.trim() || null; cambiato(cur); };

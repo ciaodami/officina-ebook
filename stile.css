@@ -109,6 +109,9 @@ body:has(#f-libri:focus-visible) :is(#b-carica,#lib-aggiungi){outline:3px solid 
 .voce>small{font-size:14px;line-height:1.4;color:var(--mute);overflow-wrap:anywhere}
 .voce>em{font-style:normal;font-size:14px;line-height:1.4;font-weight:600;color:var(--rossot)}
 .voce.lavoro .cop{outline-width:2px;outline-offset:2px}
+/* doppioni: le copie una sotto l'altra, ognuna col suo cestino */
+.copia{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 16px;align-items:center}.copia+.copia{border-top:1px solid var(--line)}
+.copia>button:last-child{font-size:15px}
 #dn-lista{list-style:none;padding:0;max-height:44dvh;overflow-y:auto}#dn-lista:empty{display:none}
 #dn-lista label{display:grid;grid-template-columns:22px minmax(0,1fr);gap:2px 10px;padding:10px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere;cursor:pointer}
 #dn-lista small{grid-column:2;font-size:13.5px;line-height:1.35;color:var(--mute)}#dn-lista b{grid-column:2;font-weight:600}#dn-lista input{grid-row:1/3;margin-top:2px}
@@ -269,6 +272,7 @@ dialog li button{margin-top:6px}
   .tess>b{font-size:14px}.tess>small{font-size:13px}
   .autore{grid-template-columns:minmax(0,1fr);padding:10px 0}.autore h3{padding:2px 0 4px}.autore h3 small{display:inline;margin-inline-start:8px}
   .voce{padding:8px 0}
+  .copia{grid-template-columns:minmax(0,1fr);padding-bottom:12px}.copia>button:last-child{justify-self:start;margin-inline-start:58px}
   #lib-tipi{flex-wrap:nowrap;overflow-x:auto;margin-inline:-16px;padding-inline:16px;scrollbar-width:none}#lib-tipi button{flex:none}
   body[data-vista=banco] #avviso{bottom:calc(152px + env(safe-area-inset-bottom))}
   #testata button{padding:0 6px}
