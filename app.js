@@ -4,14 +4,16 @@
   const el = (t, p = {}, ...f) => { const e = document.createElement(t); for (const k in p) k === 'aria' ? Object.entries(p.aria).forEach(([a, v]) => e.setAttribute('aria-' + a, v)) : e[k] = p[k]; e.append(...f.filter(x => x != null)); return e; };
   const mem = { get(k) { try { return JSON.parse(localStorage.getItem('officina-' + k)); } catch { return null; } }, set(k, v) { try { localStorage.setItem('officina-' + k, JSON.stringify(v)); } catch {} } };
   const peso = n => n < 1e6 ? Math.max(1, Math.round(n / 1024)) + ' KB' : (n / 1048576).toLocaleString('it-IT', { maximumFractionDigits: 1 }) + ' MB';
-  const LIMITE = 22 * 1048576;
+  const GROSSO = 60 * 1048576;
+  const iOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
   /* ---------- archivio nel browser ---------- */
   const DB = (() => {
-    const apri = new Promise((ok, no) => { try { const r = indexedDB.open('officina-ebook', 1); r.onupgradeneeded = () => r.result.createObjectStore('libri', { keyPath: 'id' }); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); } catch (e) { no(e); } });
+    const apri = new Promise((ok, no) => { try { const r = indexedDB.open('officina-ebook', 2); r.onupgradeneeded = () => { for (const n of ['libri', 'indice']) if (!r.result.objectStoreNames.contains(n)) r.result.createObjectStore(n, { keyPath: 'id' }); }; r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); } catch (e) { no(e); } });
     apri.catch(() => {});
-    const fai = async (modo, f) => { try { const d = await apri; return await new Promise((ok, no) => { const r = f(d.transaction('libri', modo).objectStore('libri')); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }); } catch { return null; } };
-    return { tutti: () => fai('readonly', s => s.getAll()), metti: x => fai('readwrite', s => s.put(x)), via: id => fai('readwrite', s => s.delete(id)) };
+    const fai = async (dove, modo, f) => { try { const d = await apri; return await new Promise((ok, no) => { const r = f(d.transaction(dove, modo).objectStore(dove)); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); }); } catch { return null; } };
+    const armadio = n => ({ tutti: () => fai(n, 'readonly', s => s.getAll()), metti: x => fai(n, 'readwrite', s => s.put(x)), via: id => fai(n, 'readwrite', s => s.delete(id)) });
+    return { ...armadio('libri'), indice: armadio('indice') };
   })();
 
   /* ---------- stato ---------- */
@@ -26,7 +28,7 @@
     a.firstElementChild.textContent = t; b.hidden = !azione; b.textContent = azione || ''; b.onclick = () => { a.hidden = true; fai(); };
     a.hidden = false; clearTimeout(tAvviso); tAvviso = setTimeout(() => a.hidden = true, azione ? 9000 : 6000);
   }
-  const spiega = e => e instanceof M.Problema ? e.message : (console.error(e), 'Qualcosa non ha funzionato con questo file. Riprova, o ricaricalo.');
+  const spiega = e => e instanceof M.Problema || e instanceof Drive.Errore ? e.message : (console.error(e), 'Qualcosa non ha funzionato con questo file. Riprova, o ricaricalo.');
   function chiedi(titolo, testo, scelte) {
     return new Promise(ok => {
       const d = $('d-chiedi'); $('dc-t').textContent = titolo; $('dc-p').textContent = testo;
@@ -36,7 +38,7 @@
   }
 
   /* ---------- libri: aggiunta, apertura, salvataggio ---------- */
-  const nuovo = (blob, nome) => ({ id: crypto.randomUUID?.() || String(Math.random()), blob, nome, cop: { tipo: 'originale', fit: 'intera', pos: 50, stile: 'campo', colore: 'rosso' }, opts: { ripara: true, leggere: false, serie: false, pdfCop: 'inserisci' }, fname: null, inviato: null });
+  const nuovo = (blob, nome) => ({ id: crypto.randomUUID?.() || String(Math.random()), blob, nome, cop: { tipo: 'originale', fit: 'intera', pos: 50, stile: 'campo', colore: 'rosso' }, opts: { ripara: true, leggere: false, serie: false, pdfCop: 'inserisci' }, fname: null, drive: null, mod: false, est: nome.match(/(\.kepub)?\.(epub|pdf)$/i)?.[0] || '' });
 
   function pronto(b) {
     return b.pronto ??= (async () => {
@@ -56,15 +58,16 @@
     })().catch(e => { b.pronto = null; throw e; });
   }
 
+  const passo = t => { $('esito').textContent = t; $('lib-passo').textContent = t; $('lib-passo').hidden = !t; };
   async function aggiungi(files) {
     const lista = [...files]; if (!lista.length) return;
     let primo = null; const errori = [];
     for (const f of lista) {
-      $('esito').textContent = `Apro ${f.name}…`;
+      passo(`Apro ${f.name}…`);
       const b = nuovo(f, f.name);
       try { await pronto(b); await copertina(b); libri.push(b); primo ??= b; salva(b, 1); } catch (e) { errori.push(`${f.name}: ${spiega(e)}`); }
     }
-    $('esito').textContent = '';
+    passo('');
     if (primo) { libri = libri.filter(b => !b.esempio || (DB.via(b.id), false)); await scegli(primo); }
     if (errori.length) await chiedi(errori.length > 1 ? `${errori.length} file non caricati` : 'File non caricato', errori.join('\n\n'), [['Ho capito', 'ok', 1]]);
   }
@@ -73,19 +76,31 @@
   function salva(b, subito) {
     clearTimeout(tSalva.get(b.id));
     tSalva.set(b.id, setTimeout(() => {
-      const { id, blob, nome, kind, meta, opts, fname, inviato, esempio, mini } = b;
-      DB.metti({ id, blob, nome, kind, meta, opts, fname, inviato, esempio, mini, cop: { ...b.cop }, quando: b.quando ??= Date.now() });
+      const { id, blob, nome, kind, meta, opts, fname, drive, mod, est, esempio, mini } = b;
+      if (!libri.includes(b)) return;
+      DB.metti({ id, blob, nome, kind, meta, opts, fname, drive, mod, est, esempio, mini, cop: { ...b.cop }, quando: b.quando ??= Date.now() });
     }, subito ? 0 : 500));
   }
-  const cambiato = b => { if (b.inviato) b.inviato.vecchio = true; salva(b); };
+  const cambiato = b => { b.mod = true; salva(b); };
+  const daSalvare = b => b.mod || !b.drive;
+  const togli = b => { const i = libri.indexOf(b); if (i >= 0) libri.splice(i, 1); clearTimeout(tSalva.get(b.id)); DB.via(b.id); if (cur === b) { cur = null; L.giro++; } return i; };
+
+  /* ---------- Libreria o banco: una vista alla volta, con il tasto Indietro che funziona ---------- */
+  let suVista = () => {};
+  const inBanco = () => document.body.dataset.vista === 'banco';
+  function mostraVista(v) { if (document.body.dataset.vista === v) return; document.body.classList.remove('zoom'); document.body.dataset.vista = v; suVista(v); }
+  function vai(v) {
+    if (v === 'banco') { if (!inBanco()) history.pushState({ v }, ''); mostraVista(v); }
+    else if (history.state?.v === 'banco') history.back(); else mostraVista(v);
+  }
+  addEventListener('popstate', () => { const b = history.state?.v === 'banco'; if (b && !cur) { history.back(); return; } mostraVista(b ? 'banco' : 'libreria'); });
 
   async function scegli(b) {
-    cur = b; mem.set('cur', b.id); L.sez = L.pag = 0; L.giro++;
+    cur = b; L.sez = L.pag = 0; L.giro++; vai('banco');
     scaffale(); $('attesa').hidden = false;
     try { await pronto(b); } catch (e) { avviso(spiega(e)); return; }
     if (cur !== b) return;
     for (const e of document.querySelectorAll('.epub')) e.hidden = b.kind !== 'epub';
-    $('est').textContent = '.' + b.kind;
     modulo(); await copertina(b); if (cur !== b) return;
     schedaCopertina(); controlli(); barra(); scaffale();
     if (L.modo === 'pag') sezione(); else libreria();
@@ -94,11 +109,12 @@
   function scaffale() {
     $('libri').replaceChildren(...libri.map(b => {
       const u = b.vista?.url || b.orig?.url || b.miniUrl || (b.mini && (b.miniUrl = URL.createObjectURL(b.mini)));
-      const stato = b.inviato ? (b.inviato.vecchio ? 'Modificato dopo l’invio' : 'Su Drive') : b.esempio ? 'Libro di esempio' : (b.meta?.author || 'Autore mancante');
+      const stato = b.esempio ? 'Libro di esempio' : !b.drive ? 'Da aggiungere a Drive' : b.mod ? 'Modifiche da salvare' : (b.meta?.author || 'Autore mancante');
       return el('button', { type: 'button', className: 'libro', onclick: () => b !== cur && scegli(b), aria: { current: b === cur } },
         u ? el('img', { src: u, alt: '' }) : el('span', { className: 'vuota' }), el('span', {}, el('b', { textContent: b.meta?.title || b.nome }), el('small', { textContent: stato })));
     }));
-    $('b-tutti').hidden = libri.filter(b => !b.inviato || b.inviato.vecchio).length < 2;
+    $('b-tutti').hidden = libri.filter(b => daSalvare(b) && !b.esempio).length < 2;
+    $('scaffale').classList.toggle('solo', libri.length < 2);
   }
 
   /* ---------- dettagli ---------- */
@@ -158,7 +174,9 @@
     return m;
   };
   const nomeSicuro = s => s.replace(/\s*[:|]\s*/g, ' - ').replace(/["?<>*\\/\x00-\x1f]/g, '').replace(/\s+/g, ' ').replace(/^[\s.-]+|[\s.-]+$/g, '').slice(0, 150);
-  const nomeFile = b => (nomeSicuro(b.fname ?? [finale(b).title, M.elenco(b.meta.author)[0]].filter(Boolean).join(' - ')) || 'Libro') + '.' + b.kind;
+  const daScheda = b => nomeSicuro([finale(b).title, M.elenco(b.meta.author)[0]].filter(Boolean).join(' - ')) || 'Libro';
+  /* Un libro che sta già su Drive tiene il suo nome finché non lo si cambia. */
+  const nomeFile = b => b.drive && b.fname == null ? b.drive.nome : (b.fname == null ? daScheda(b) : nomeSicuro(b.fname) || 'Libro') + (b.est || '.' + b.kind);
 
   /* ---------- copertina ---------- */
   function misura(blob) {
@@ -308,15 +326,17 @@
       di(c.toc.length ? 'ok' : 'warn', c.toc.length ? `Indice con ${num(c.toc.length, 'voce', 'voci')}` : 'Il libro non ha un indice', c.toc.length ? '' : 'Potrai comunque sfogliarlo pagina per pagina.');
       if (!c.mimetypeOk || c.senzaContainer || c.opfRiparato) di('fix', 'Struttura del file corretta', 'L’archivio non rispettava lo standard EPUB.');
     }
-    if (b.blob.size > LIMITE) di('warn', `File pesante: ${peso(b.blob.size)}`, b.kind === 'epub' ? 'L’invio diretto a Drive arriva a 22 MB. Prova a ridurre le immagini qui sotto.' : 'L’invio diretto a Drive arriva a 22 MB: usa «Scarica» e caricalo a mano.');
+    if (b.blob.size > GROSSO) di('warn', `File pesante: ${peso(b.blob.size)}`, 'Sul Kobo potrebbe aprirsi lentamente.' + (b.kind === 'epub' ? ' Prova a ridurre le immagini qui sotto.' : ''));
+    if (VIETATI.test(nomeFile(b))) di('warn', 'Il nome del file ha caratteri che il Kobo non accetta', 'Vanno tolti: | " : ? < >', 'nome');
     const peso2 = { err: 0, warn: 1, fix: 2, ok: 3 }; return r.sort((x, y) => peso2[x.s] - peso2[y.s]);
   }
+  const VIETATI = /[|":?<>]/;
   function controlli() {
     const b = cur; if (!b?.core) return;
     const r = esami(b), n = r.filter(x => x.s === 'err' || (x.s === 'warn' && !/^Controllo i/.test(x.t))).length;
     $('n-avvisi').hidden = !n; $('n-avvisi').textContent = n;
     $('esiti').replaceChildren(...r.map(x => el('li', { className: x.s }, icona(x.s), el('div', {}, el('b', { textContent: x.t }), x.d ? el('small', { textContent: x.d }) : null),
-      x.vai ? el('button', { type: 'button', textContent: x.vai.p ? 'Guarda' : 'Sistema', onclick: () => x.vai.p ? guarda(x.vai.p) : x.vai === 'copertina' ? mostra('copertina') : (mostra('dettagli'), $('m-' + x.vai).focus()) }) : null)));
+      x.vai ? el('button', { type: 'button', textContent: x.vai.p ? 'Guarda' : 'Sistema', onclick: () => x.vai.p ? guarda(x.vai.p) : x.vai === 'nome' ? nomina(nomeFile(cur).replace(/(\.kepub)?\.(epub|pdf)$/i, '')) : x.vai === 'copertina' ? mostra('copertina') : (mostra('dettagli'), $('m-' + x.vai).focus()) }) : null)));
     $('o-ripara').checked = b.opts.ripara; $('o-leggere').checked = b.opts.leggere;
   }
   $('o-ripara').onchange = e => { cur.opts.ripara = e.target.checked; cambiato(cur); controlli(); if (L.modo === 'pag') sezione(); };
@@ -327,9 +347,8 @@
     if (b === cur && L.modo === 'pag') sezione();
   };
   $('b-togli').onclick = () => {
-    const b = cur, i = libri.indexOf(b); libri.splice(i, 1); DB.via(b.id); scaffale();
-    avviso(`«${b.meta?.title || b.nome}» tolto dal banco.`, 'Annulla', () => { libri.splice(i, 0, b); salva(b, 1); scegli(b); });
-    if (libri.length) scegli(libri[Math.min(i, libri.length - 1)]); else esempio();
+    const b = cur, i = togli(b); vai('libreria');
+    avviso(b.drive ? `Modifiche a «${b.meta?.title || b.nome}» annullate. Il libro su Drive non è cambiato.` : `«${b.meta?.title || b.nome}» tolto dal banco.`, 'Annulla', () => { libri.splice(i, 0, b); salva(b, 1); scegli(b); });
   };
   async function guarda(p) { const v = await vista(cur), i = v.sez.findIndex(x => x === p); L.modo = 'pag'; L.sez = Math.max(0, i); L.pag = 0; modi(); mostra('anteprima'); sezione(); }
 
@@ -475,129 +494,30 @@
     return serve ? M.salvaEpub(k, { meta: m, cop: c, ripara: b.opts.ripara, leggere: b.opts.leggere }) : b.blob;
   }
   function barra() {
-    const b = cur; if (document.activeElement !== $('nomefile')) $('nomefile').value = nomeFile(b).replace(/\.\w+$/, '');
-    const s = $('esito'); s.replaceChildren();
-    if (b.inviato && !b.inviato.vecchio) s.append('Su Drive alle ' + b.inviato.ora + '. ', /^https:/.test(b.inviato.url) ? el('a', { href: b.inviato.url, target: '_blank', rel: 'noopener', textContent: 'Apri' }) : '');
-    else if (b.inviato) s.textContent = 'Modificato dopo l’ultimo invio.';
+    const b = cur; if (!b?.core) return;
+    const n = nomeFile(b), e = n.match(/(\.kepub)?\.(epub|pdf)$/i)?.[0] || '', s = $('esito');
+    $('est').textContent = e; if (document.activeElement !== $('nomefile')) $('nomefile').value = e ? n.slice(0, -e.length) : n;
+    $('b-nome').hidden = $('nomefile').value === daScheda(b);
+    $('b-invia').textContent = b.drive ? 'Salva su Drive' : 'Aggiungi a Drive'; $('b-togli').textContent = b.drive ? 'Annulla le modifiche e chiudi' : 'Togli questo libro dal banco'; $('b-versioni').hidden = !b.drive; $('b-togli').hidden = !!b.drive && !b.mod;
+    s.replaceChildren(b.drive ? (b.mod ? 'Modifiche da salvare.' : b.salvato ? 'Salvato su Drive.' : '') : b.esempio ? '' : 'Non ancora su Drive.');
   }
   $('nomefile').oninput = e => { cur.fname = e.target.value.trim() || null; cambiato(cur); };
-  $('nomefile').onblur = barra;
+  $('nomefile').onblur = () => { barra(); if (cur) controlli(); };
+  const nomina = n => { cur.fname = n; cambiato(cur); barra(); controlli(); scaffale(); };
+  $('b-nome').onclick = () => nomina(daScheda(cur));
 
-  async function scarica(b, pronta) {
-    const nome = nomeFile(b), f = pronta || await prodotto(b);
-    if (!self.claude?.use) { const u = URL.createObjectURL(f), a = el('a', { href: u, download: nome }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); return true; }
-    const d = await claude.use('downloads'); if (!d) { avviso('Qui non posso salvare file: apri la pagina da un computer.'); return false; }
-    try { await d.save({ filename: nome, data: f }); return true; }
-    catch (e) { if (e.code !== 'declined') avviso(e.code === 'rate_limited' ? 'C’è già una richiesta di salvataggio aperta: chiudila e riprova.' : e.code === 'too_large' ? 'Il file è troppo grande per essere salvato da qui.' : 'Non sono riuscito a salvare il file. Riprova.'); return false; }
+  async function scarica(b) {
+    const nome = nomeFile(b), f = await prodotto(b);
+    /* Sull'iPhone il file passa dal foglio Condividi, che vuole un tocco fresco: da qui la domanda. */
+    const x = new File([f], nome, { type: b.kind === 'pdf' ? 'application/pdf' : 'application/epub+zip' });
+    if (iOS && navigator.canShare?.({ files: [x] })) {
+      if (await chiedi('Il file è pronto', `${nome}\n${peso(f.size)}`, [['Annulla', ''], ['Salva o condividi', 'si', 1]]) !== 'si') return false;
+      try { await navigator.share({ files: [x] }); return true; } catch (e) { if (e.name === 'AbortError') return false; }
+    }
+    const u = URL.createObjectURL(f), a = el('a', { href: u, download: nome }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000); return true;
   }
   const occupato = async (t, f) => { const bt = ['b-scarica', 'b-invia', 'b-tutti'].map($); bt.forEach(x => x.disabled = true); $('esito').textContent = t; try { return await f(); } catch (e) { avviso(spiega(e)); } finally { bt.forEach(x => x.disabled = false); barra(); } };
   $('b-scarica').onclick = () => occupato('Preparo il file…', () => scarica(cur));
-
-  /* ---------- Google Drive ---------- */
-  const SRV = 'Google Drive', D = { cartella: mem.get('cartella'), file: false, dopo: null };
-  const pronta = (async () => {
-    if (!self.claude?.use) return D.locale = true;
-    D.mcp = await claude.use('mcp'); if (!D.mcp) return D.assente = true;
-    try { const l = await D.mcp.listTools(); D.file = !!l.fileArgs; D.collegato = l.servers.some(s => s.server === SRV); } catch {}
-  })().catch(() => { D.assente = true; }).finally(statoDrive);
-  function statoDrive() {
-    $('b-drive').classList.toggle('si', !!D.cartella && !D.locale);
-    $('drive-stato').textContent = D.cartella && !D.locale ? D.cartella.nome : matchMedia('(max-width:560px)').matches ? 'Collega Drive' : 'Collega Google Drive';
-  }
-  const testoErrore = e => ({
-    needs_reauth: 'Il collegamento con Google Drive è scaduto: ricollegalo in claude.ai, Impostazioni, Connettori.',
-    server_not_connected: 'Google Drive non è collegato: aggiungilo in claude.ai, Impostazioni, Connettori.',
-    selection_required: 'Hai più di un Google Drive collegato: scegli quale usare quando Claude lo chiede, poi riprova.',
-    not_in_manifest: 'Non hai autorizzato questa pagina a usare Google Drive. Ricaricala e accetta la richiesta.',
-    approval_required: 'Serve la tua approvazione: riprova e premi «Consenti» quando Claude lo chiede.',
-    consent_required: 'Serve la tua approvazione: riprova e premi «Consenti» quando Claude lo chiede.',
-    blocked_by_policy: 'Questa azione di Google Drive non è disponibile per il tuo account.',
-    rate_limited: 'Troppe richieste a Google Drive: aspetta qualche secondo e riprova.',
-    server_unavailable: 'Google Drive non risponde in questo momento. Riprova tra poco.',
-  })[e?.code] || 'Google Drive ha rifiutato la richiesta' + (e?.message ? ': ' + String(e.message).slice(0, 180).replace(/\.?$/, '.') : '.');
-  const q = s => "'" + s.replace(/\\/g, '\\\\').replace(/'/g, "\\'") + "'";
-  const dati = r => { const p = r?.payload ?? r?.structuredContent; return typeof p === 'string' ? (() => { try { return JSON.parse(p); } catch { return {}; } })() : p || {}; };
-  /* Drive può dare una prima pagina vuota con un segnalibro: si prosegue fino in fondo. */
-  async function trova(query, basta = 25) {
-    const out = []; let t;
-    for (let i = 0; i < 8; i++) { const p = dati(await D.mcp.callTool(SRV, 'search_files', { query, excludeContentSnippets: true, pageSize: 50, ...(t && { pageToken: t }) }, { cache: { refresh: true } })); out.push(...(p.files || [])); t = p.nextPageToken; if (!t || out.length >= basta) break; }
-    return out;
-  }
-  const CART = "mimeType = 'application/vnd.google-apps.folder'";
-  function usa(c) { D.cartella = c; mem.set('cartella', c); statoDrive(); $('dd-lista').replaceChildren(); $('dd-stato').textContent = `I libri andranno in «${c.nome}».` + (c.mano ? ' Claude non ha il permesso di scriverci: «Invia» scarica il libro e ti dà il link alla cartella, dove lo trascini.' : c.id === 'root' ? ' Il Kobo però legge solo «Rakuten Kobo»: dovrai spostarli lì.' : ''); if (D.dopo) { const f = D.dopo; D.dopo = null; $('d-drive').close(); f(); } }
-  const scegliCartella = l => $('dd-lista').replaceChildren(...l.map(f => el('button', { type: 'button', onclick: () => usa({ id: f.id, nome: f.title, url: f.viewUrl }) }, el('span', { textContent: f.title }), el('i', { textContent: 'creata il ' + new Date(f.createdTime).toLocaleDateString('it-IT') }))));
-  async function cerca(nome, esatto) {
-    const s = $('dd-stato'), bt = $('d-drive').querySelectorAll('button'); s.textContent = 'Cerco su Google Drive…'; bt.forEach(b => b.disabled = true); $('dd-lista').replaceChildren();
-    try {
-      const l = (await trova(`${CART} and title ${esatto ? '=' : 'contains'} ${q(nome)}`)).filter(f => !f.trashed);
-      if (l.length === 1 && esatto) usa({ id: l[0].id, nome: l[0].title, url: l[0].viewUrl });
-      else if (l.length) { s.textContent = 'Quale cartella uso?'; scegliCartella(l.slice(0, 20)); }
-      else { s.textContent = esatto ? 'Su questo Google Drive non c’è ancora la cartella «Rakuten Kobo». La crea il Kobo quando lo colleghi: segui i passi qui sotto.' : `Nessuna cartella con «${nome}» nel nome.`; if (esatto) $('dd-guida').open = true; }
-    } catch (e) { s.textContent = testoErrore(e); }
-    bt.forEach(b => b.disabled = false);
-  }
-  async function apriDrive(poi) {
-    D.dopo = poi || null; await Promise.race([pronta, new Promise(r => setTimeout(r, 1500))]);
-    const no = D.locale || D.assente;
-    $('dd-stato').textContent = D.locale ? 'Questa è la copia sul computer: l’invio diretto funziona solo dalla pagina aperta in Claude. Qui usa «Scarica» e trascina il file nella cartella «Rakuten Kobo» di Google Drive.' : D.assente ? 'In questa vista i connettori non sono disponibili: apri la pagina su claude.ai con il tuo account.' : D.cartella ? `I libri vanno in «${D.cartella.nome}».` : 'Scegli dove mettere i libri. Il Kobo legge solo la cartella «Rakuten Kobo».';
-    for (const i of ['dd-cerca', 'dd-radice', 'dd-altra']) $(i).hidden = no;
-    $('dd-lista').replaceChildren(); if (!$('d-drive').open) $('d-drive').showModal();
-  }
-  $('b-drive').onclick = () => apriDrive();
-  $('dd-cerca').onclick = () => cerca('Rakuten Kobo', true);
-  $('dd-altra').onsubmit = e => { e.preventDefault(); const n = $('dd-nome').value.trim(); if (!n) return; const id = (n.match(/drive\.google\.com\/\S*folders\/([\w-]{10,})/) || [])[1];
-    if (id) { $('dd-nome').value = ''; usa({ id, nome: 'Cartella del Kobo', url: 'https://drive.google.com/drive/folders/' + id, mano: true }); } else cerca(n); };
-  $('dd-radice').onclick = () => usa({ id: 'root', nome: 'Il mio Drive', url: 'https://drive.google.com/drive/my-drive' });
-  $('dd-chiudi').onclick = () => { D.dopo = null; $('d-drive').close(); };
-
-  async function aMano(b, f, perche) {
-    const u = /^https:\/\//.test(D.cartella?.url || '') ? D.cartella.url : 'https://drive.google.com/drive/my-drive';
-    if (await chiedi('Caricalo a mano', perche + ' Scarica il file, poi trascinalo nella cartella di Drive.', [['Annulla', ''], ['Scarica il file', 'si', 1]]) && await scarica(b, f)) {
-      $('dc-t').textContent = 'File scaricato'; $('dc-p').replaceChildren('Ora aprila e trascinaci il file: ', el('a', { href: u, target: '_blank', rel: 'noopener', textContent: 'cartella di Google Drive' }));
-      $('dc-b').replaceChildren(el('button', { type: 'button', textContent: 'Fatto', onclick: () => $('d-chiedi').close() })); $('d-chiedi').onclose = null; $('d-chiedi').showModal();
-    }
-    return false;
-  }
-  const inB64 = f => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.split(',')[1]); r.onerror = no; r.readAsDataURL(f); });
-
-  async function invia(b) {
-    const di = t => { $('esito').textContent = t; };
-    di('Preparo il file…'); const f = await prodotto(b), nome = nomeFile(b), c = D.cartella, tipo = b.kind === 'pdf' ? 'application/pdf' : 'application/epub+zip';
-    if (c.mano) return aMano(b, f, 'Claude non può scrivere da solo in questa cartella.');
-    if (f.size > LIMITE) return aMano(b, f, `«${nome}» pesa ${peso(f.size)} e l’invio diretto arriva a 22 MB.`);
-    if (!D.file && f.size > 740000) return aMano(b, f, 'In questa vista l’invio diretto accetta solo file molto piccoli.');
-    const cercaFile = () => trova(`parentId = ${q(c.id)} and title = ${q(nome)}`, 5);
-    di('Controllo la cartella…');
-    let gia; try { gia = await cercaFile(); } catch (e) { avviso(testoErrore(e)); return false; }
-    if (gia.length && await chiedi('C’è già un file con questo nome', `In «${c.nome}» esiste già «${nome}». Se lo invii ancora ne avrai due copie: potrai eliminare la vecchia da Drive.`, [['Annulla', ''], ['Invia lo stesso', 'si', 1]]) !== 'si') return false;
-    di(`Invio ${peso(f.size)} a Google Drive…`);
-    const arg = async (n, t) => ({ title: nome, ...(c.id !== 'root' && { parentId: c.id }), contentMimeType: tipo, disableConversionToGoogleType: true, base64Content: D.file ? { $file: { data: f, name: n, type: t } } : await inB64(f) });
-    const crea = async () => {
-      try { return await D.mcp.callTool(SRV, 'create_file', await arg('libro.' + b.kind, tipo)); }
-      catch (e) { /* Un EPUB è un archivio zip: se il tipo specifico non è ammesso in transito, la chiamata non è partita e si dichiara lo zip. */
-        if (e?.code === 'bad_request' && D.file && b.kind === 'epub') return D.mcp.callTool(SRV, 'create_file', await arg('libro.zip', 'application/zip')); throw e; }
-    };
-    let r;
-    try { const p = dati(await crea()); r = p.file || p; }
-    catch (e) {
-      /* Esito incerto: si guarda se il file è arrivato prima di dire che non c'è. */
-      if (['server_unavailable', 'upstream_error', 'response_too_large'].includes(e?.code)) { di('Verifico se è arrivato…'); const ora = await cercaFile().catch(() => []); r = ora.find(x => !gia.some(y => y.id === x.id)); }
-      if (!r) { console.error(e); if (e?.code === 'tool_error' || e?.code === 'bad_request') return aMano(b, f, testoErrore(e)); avviso(testoErrore(e)); return false; }
-    }
-    b.inviato = { ora: new Date().toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' }), url: r.viewUrl || (r.id ? 'https://drive.google.com/file/d/' + r.id + '/view' : c.url) };
-    salva(b, 1); scaffale(); return true;
-  }
-  async function avvia(lista) {
-    await Promise.race([pronta, new Promise(r => setTimeout(r, 4000))]);
-    if (D.locale) return occupato('Preparo il file…', async () => { for (const b of lista) await aMano(b, await prodotto(b), 'Dalla copia sul computer non posso scrivere su Drive.'); });
-    if (D.assente || !D.mcp || !D.cartella) return apriDrive(D.assente ? null : () => avvia(lista));
-    await occupato('Preparo il file…', async () => {
-      let n = 0; for (const b of lista) if (await invia(b)) n++;
-      if (n) avviso(`${num(n, 'libro inviato', 'libri inviati')} in «${D.cartella.nome}». Sul Kobo premi Sincronizza, poi apri Il mio Google Drive.`);
-    });
-  }
-  $('b-invia').onclick = () => avvia([cur]);
-  $('b-tutti').onclick = () => avvia(libri.filter(b => !b.inviato || b.inviato.vecchio));
 
   /* ---------- trascina, incolla ---------- */
   $('f-libri').onchange = e => { aggiungi([...e.target.files]); e.target.value = ''; };
@@ -606,11 +526,12 @@
   addEventListener('dragenter', e => { if (e.dataTransfer?.types.includes('Files')) { dentro++; $('rilascia').hidden = false; } });
   addEventListener('dragleave', () => { if (--dentro <= 0) { dentro = 0; $('rilascia').hidden = true; } });
   addEventListener('dragover', e => e.preventDefault());
-  addEventListener('drop', e => { e.preventDefault(); dentro = 0; $('rilascia').hidden = true; const f = [...e.dataTransfer.files], im = f.filter(eImmagine), l = f.filter(x => !eImmagine(x)); if (im.length && !l.length) { mostra('copertina'); daFile(im[0]); } else aggiungi(l); });
-  addEventListener('paste', e => { const f = [...e.clipboardData.files].find(eImmagine); if (f) { e.preventDefault(); mostra('copertina'); daFile(f); } });
+  addEventListener('drop', e => { e.preventDefault(); dentro = 0; $('rilascia').hidden = true; const f = [...e.dataTransfer.files], im = f.filter(eImmagine), l = f.filter(x => !eImmagine(x)); if (im.length && !l.length) { if (!inBanco()) return; mostra('copertina'); daFile(im[0]); } else aggiungi(l); });
+  addEventListener('paste', e => { const f = [...e.clipboardData.files].find(eImmagine); if (f && inBanco()) { e.preventDefault(); mostra('copertina'); daFile(f); } });
 
   /* ---------- libro di esempio: l'inizio di Pinocchio, di pubblico dominio ---------- */
   async function esempio() {
+    const gia = libri.find(b => b.esempio); if (gia) return scegli(gia);
     const Z = await M.lib('zip'), z = new Z(), cap = (t, s, p, rotto) => `<?xml version="1.0" encoding="utf-8"?>\n<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.1//EN" "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd">\n<html xmlns="http://www.w3.org/1999/xhtml"><head><title>${t}</title><link rel="stylesheet" type="text/css" href="s.css"/></head><body><h2>${t}</h2><p class="s">${s}</p>${rotto ? '<br>' : ''}${p.map(x => `<p>${x}</p>`).join('\n')}</body></html>`;
     z.file('mimetype', 'application/epub+zip', { compression: 'STORE' });
     z.file('META-INF/container.xml', '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="O/c.opf" media-type="application/oebps-package+xml"/></rootfiles></container>');
@@ -621,14 +542,14 @@
     z.file('O/c.opf', '<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="u"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:opf="http://www.idpf.org/2007/opf"><dc:identifier id="u">urn:uuid:5a0c9b9e-3f0e-4a53-9b7c-1f2d8a6b4c11</dc:identifier><dc:title>PINOCCHIO_def_v2</dc:title><dc:creator opf:role="aut">Unknown</dc:creator><dc:language>en</dc:language></metadata><manifest><item id="n" href="t.ncx" media-type="application/x-dtbncx+xml"/><item id="s" href="s.css" media-type="text/css"/><item id="a" href="1.xhtml" media-type="application/xhtml+xml"/><item id="b" href="2.xhtml" media-type="application/xhtml+xml"/></manifest><spine toc="n"><itemref idref="a"/><itemref idref="b"/></spine></package>');
     const b = nuovo(await z.generateAsync({ type: 'blob' }), 'PINOCCHIO_def_v2.epub'); b.esempio = true;
     await pronto(b); Object.assign(b.meta, { title: 'Le avventure di Pinocchio', author: 'Carlo Collodi', sort: 'Collodi, Carlo', lang: 'it', date: '1883', tags: 'Ragazzi; Classici' }); Object.assign(b.cop, { tipo: 'crea', stile: 'campo', colore: 'rosso' });
-    libri = [b]; await copertina(b); await scegli(b);
+    libri.push(b); await copertina(b); await scegli(b);
   }
 
-  /* ---------- avvio ---------- */
-  (async () => {
-    document.documentElement.classList.toggle('in-claude', !!self.claude?.use); mostra('anteprima'); modi(); telaio(); statoDrive();
-    const s = (await DB.tutti() || []).filter(b => !b.esempio).sort((a, b) => a.quando - b.quando);
-    if (s.length) { libri = s; await scegli(s.find(b => b.id === mem.get('cur')) || s[0]); } else await esempio();
-  })().catch(e => avviso(spiega(e)));
-  self.Officina = { get cur() { return cur; }, get libri() { return libri; }, prodotto, L };
+  /* ---------- ciò che serve alla Libreria ---------- */
+  history.replaceState({ v: 'libreria' }, '');
+  self.Officina = {
+    M, $, el, mem, peso, num, iOS, DB, L, avviso, chiedi, spiega, passo, nuovo, pronto, copertina, salva, scegli, togli, daSalvare, aggiungi, esempio, prodotto, finale, nomeFile, misura, occupato, scaffale, barra, vai, inBanco, VIETATI,
+    get cur() { return cur; }, get libri() { return libri; }, set suVista(f) { suVista = f; },
+    async riprendi() { mostra('anteprima'); modi(); telaio(); libri = (await DB.tutti() || []).sort((a, b) => a.quando - b.quando); },
+  };
 }

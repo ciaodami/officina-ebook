@@ -1,0 +1,18 @@
+{
+  "name": "Officina ebook",
+  "short_name": "Officina",
+  "description": "La libreria del Kobo su Google Drive, da vedere e sistemare.",
+  "lang": "it",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#d3d4d1",
+  "theme_color": "#d3d4d1",
+  "categories": ["books", "utilities"],
+  "icons": [
+    { "src": "icone/icona-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icone/icona-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icone/icona-piena-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

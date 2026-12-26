@@ -8,15 +8,15 @@ const Motore = (() => {
   const pausa = () => new Promise(r => setTimeout(r));
 
   /* ---------- librerie, caricate solo quando servono ---------- */
-  const CDN = 'https://cdnjs.cloudflare.com/ajax/libs/';
   const LIB = {
-    zip: [CDN + 'jszip/3.10.1/jszip.min.js', () => self.JSZip],
-    pdflib: [CDN + 'pdf-lib/1.17.1/pdf-lib.min.js', () => self.PDFLib],
-    pdfjs: [CDN + 'pdf.js/3.11.174/pdf.min.js', () => {
-      self.pdfjsLib.GlobalWorkerOptions.workerSrc = CDN + 'pdf.js/3.11.174/pdf.worker.min.js';
+    zip: ['lib/jszip.min.js', () => self.JSZip],
+    pdflib: ['lib/pdf-lib.min.js', () => self.PDFLib],
+    pdfjs: ['lib/pdf.min.js', () => {
+      self.pdfjsLib.GlobalWorkerOptions.workerSrc = 'lib/pdf.worker.min.js';
       return self.pdfjsLib;
     }],
-    purify: ['https://cdn.jsdelivr.net/npm/dompurify@3.5.0/dist/purify.min.js', () => self.DOMPurify],
+    purify: ['lib/purify.min.js', () => self.DOMPurify],
+    qr: ['lib/qrcode.js', () => self.qrcode],
   };
   const caricate = {};
   function lib(n) {
@@ -24,7 +24,7 @@ const Motore = (() => {
       const s = document.createElement('script');
       s.src = LIB[n][0];
       s.onload = () => ok(LIB[n][1]());
-      s.onerror = () => { delete caricate[n]; no(new Problema('Non riesco a caricare un componente dalla rete. Controlla la connessione e riprova.')); };
+      s.onerror = () => { delete caricate[n]; no(new Problema('Non riesco a caricare un componente dell’app. Controlla la connessione e riprova.')); };
       document.head.append(s);
     });
   }
@@ -160,11 +160,23 @@ const Motore = (() => {
     const JSZip = await lib('zip');
     let zip;
     try { zip = await JSZip.loadAsync(blob); } catch { throw new Problema('Il file è danneggiato o non è un vero EPUB: non riesco ad aprirlo.'); }
+    const b = await leggiScheda(zip);
+    b.blob = blob;
+    b.mimetypeOk = b.nomi[0] === 'mimetype' && (await b.leggi('mimetype')).t === 'application/epub+zip';
+    b.toc = await indice(b.st, b.leggi).catch(() => []);
+    b.cop = await trovaCopertina(b);
+    return b;
+  }
+
+  /* Solo scheda e copertina: basta alla Libreria, che legge gli archivi a distanza. */
+  async function scheda(zip) { const b = await leggiScheda(zip); b.cop = await trovaCopertina(b, true); return b; }
+
+  async function leggiScheda(zip) {
     const nomi = Object.keys(zip.files).filter(n => !zip.files[n].dir);
     const min = new Map(nomi.map(n => [n.toLowerCase(), n]));
     const ha = p => p == null ? null : zip.files[p] && !zip.files[p].dir ? p : min.get(p.toLowerCase()) || null;
     const leggi = leggiDa(zip);
-    const b = { kind: 'epub', blob, zip, nomi, ha, leggi, note: [] };
+    const b = { kind: 'epub', zip, nomi, ha, leggi, note: [] };
 
     const enc = ha('META-INF/encryption.xml');
     if (enc) {
@@ -198,15 +210,15 @@ const Motore = (() => {
     b.v3 = /^3/.test(d.documentElement.getAttribute('version') || '');
     b.st = struttura(d, b.opfPath, ha);
     if (!b.st.spine.length) throw new Problema('Il libro non contiene capitoli leggibili.');
-    b.mimetypeOk = nomi[0] === 'mimetype' && (await leggi('mimetype')).t === 'application/epub+zip';
-    b.toc = await indice(b.st, leggi).catch(() => []);
     b.meta = leggiMeta(d);
-    b.cop = await trovaCopertina(b);
     return b;
   }
 
-  async function trovaCopertina(b) {
+  async function trovaCopertina(b, svelta) {
     const { ha, st } = b, imgs = st.manifest.filter(m => m.ok && eImg(m)), per = p => p && imgs.find(m => m.path === p);
+    const nome = [...b.opf.getElementsByTagNameNS('*', 'meta')].find(m => m.getAttribute('name') === 'cover')?.getAttribute('content');
+    const nota = imgs.find(m => m.props.includes('cover-image')) || (nome && (imgs.find(m => m.id === nome) || per(ha(risolvi(b.opfPath, nome)))));
+    if (svelta && nota) return { path: nota.path, type: nota.type, pagine: [] };
     const cand = [st.guide.find(g => /^cover$/i.test(g.type))?.path, ...st.spine.slice(0, 3).map(s => s.item.path)]
       .filter((p, i, a) => p && ha(p) && /\.x?html?$/i.test(p) && a.indexOf(p) === i);
     const doc = [];
@@ -215,9 +227,7 @@ const Motore = (() => {
       const n = lungo(d);
       doc.push({ path: p, im, breve: n < 200 && im.length < 3, pura: im.length === 1 && n < 40 });
     }
-    const nome = [...b.opf.getElementsByTagNameNS('*', 'meta')].find(m => m.getAttribute('name') === 'cover')?.getAttribute('content');
-    const c = imgs.find(m => m.props.includes('cover-image')) || (nome && (imgs.find(m => m.id === nome) || per(ha(risolvi(b.opfPath, nome)))))
-      || per(doc.find(x => x.pura)?.im[0]) || imgs.find(m => /cover|copertina/i.test(base(m.path)));
+    const c = nota || per(doc.find(x => x.pura)?.im[0]) || imgs.find(m => /cover|copertina/i.test(base(m.path)));
     const pagine = doc.filter((x, i) => (c && x.breve && x.im.includes(c.path)) || (x.pura && i === 0));
     return { path: c?.path || null, type: c?.type, pagine };
   }
@@ -557,5 +567,5 @@ ${v3 ? '<!DOCTYPE html>' : DOCTYPE2}
     throw new Problema(/\.acsm$/i.test(nome) ? 'I file .acsm sono ricevute di Adobe, non libri: aprili con Adobe Digital Editions.' : 'Formato non riconosciuto: qui puoi caricare solo EPUB e PDF.');
   }
 
-  return { Problema, lib, apri, esamina, alleggerisci, vista, salvaEpub, salvaPdf, paginaPdf, tela, inBlob, ordina, elenco, pulisci, risolvi, versoHtml, immagini, eImg, base, XL };
+  return { Problema, lib, apri, scheda, esamina, alleggerisci, vista, salvaEpub, salvaPdf, paginaPdf, tela, inBlob, ordina, elenco, pulisci, risolvi, versoHtml, immagini, eImg, base, XL };
 })();

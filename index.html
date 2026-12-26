@@ -3,21 +3,47 @@
 <head>
 <meta charset="utf-8">
 <title>Officina ebook</title>
-<meta name="claude:search" content="Officina per sistemare EPUB e PDF prima di metterli su un e-reader Kobo. Si caricano i libri, si correggono titolo, autore, serie e altri dettagli, si cambia o si crea la copertina, si sfogliano le pagine in un lettore e-ink simulato e si invia il file a Google Drive. Grigio e-ink, bianco e una fascia rossa. Simile a un editor di metadati come Calibre o Sigil.">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,700;1,7..72,400&display=swap">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' blob:; img-src 'self' blob: data:; font-src 'self' blob: data:; connect-src 'self' blob: data: https://www.googleapis.com https://script.google.com https://script.googleusercontent.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="description" content="La libreria del Kobo su Google Drive: vedi i tuoi EPUB e PDF, correggi titoli, autori e copertine, controlla le pagine e salvali al loro posto.">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#d3d4d1" media="(prefers-color-scheme:light)">
+<meta name="theme-color" content="#191b1c" media="(prefers-color-scheme:dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Officina">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icone/icona.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icone/apple-touch-icon.png">
 <link rel="stylesheet" href="stile.css">
 </head>
 <body>
-<claude-header id="testata">
+<header id="testata">
+  <button type="button" id="b-lib"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>Libreria</button>
   <h1>Officina ebook</h1>
+  <button type="button" id="b-tutti" hidden>Salva tutti</button>
   <button type="button" id="b-drive"><span id="drive-stato">Google Drive</span></button>
-  <button type="button" id="b-tutti" hidden>Invia tutti</button>
-</claude-header>
+</header>
+<input type="file" id="f-libri" multiple accept=".epub,.pdf,application/epub+zip,application/pdf" class="nasc" aria-label="Aggiungi EPUB o PDF">
 
-<nav id="scaffale" aria-label="Libri caricati">
+<section id="libreria" aria-label="Libreria">
+  <div id="lib-barra">
+    <input type="search" id="lib-cerca" placeholder="Cerca titolo o autore" aria-label="Cerca nella libreria" autocomplete="off">
+    <div class="seg" id="lib-solo" role="group" aria-label="Quali libri mostrare"><button type="button" data-v="tutti">Tutti</button><button type="button" data-v="sistemare">Da sistemare <b id="n-sist" hidden></b></button></div>
+    <select id="lib-ordine" aria-label="Ordina per"><option value="recenti">Ultimi aggiunti</option><option value="titolo">Titolo</option><option value="autore">Autore</option></select>
+    <button type="button" id="lib-aggiorna" class="tondo" aria-label="Aggiorna la libreria" title="Aggiorna la libreria"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.5-5.8M20 3.5V8h-4.500"/></svg></button>
+    <label class="btn forte" id="lib-aggiungi" for="f-libri">Aggiungi libri</label>
+  </div>
+  <div id="installa" hidden><p id="in-testo"></p><button type="button" id="in-si">Installa</button><button type="button" id="in-no">Non ora</button></div>
+  <p id="lib-passo" role="status" hidden></p>
+  <p id="lib-conta" role="status"></p>
+  <div id="griglia"></div>
+  <div id="lib-vuota" hidden></div>
+</section>
+
+<nav id="scaffale" aria-label="Libri sul banco">
   <label id="b-carica" for="f-libri"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 4v16M4 12h16" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg><span>Aggiungi EPUB o PDF<small>oppure trascinali qui</small></span></label>
-  <input type="file" id="f-libri" multiple accept=".epub,.pdf,application/epub+zip,application/pdf" class="nasc">
   <div id="libri"></div>
 </nav>
 
@@ -98,7 +124,7 @@
         <a class="btn" id="a-cerca" target="_blank" rel="noopener">Cerca su Google Immagini</a>
         <button type="button" id="c-orig">Torna all’originale</button>
       </div>
-      <p class="nota">Trovata un’immagine online? Copiala e incollala qui con <kbd>Ctrl</kbd> + <kbd>V</kbd>.</p>
+      <p class="nota conmouse">Trovata un’immagine online? Copiala e incollala qui con <kbd>Ctrl</kbd> + <kbd>V</kbd>.</p>
 
       <h2 id="h-interne">Immagini nel libro</h2>
       <div id="interne"></div>
@@ -126,42 +152,74 @@
         <label class="sp"><input type="checkbox" id="o-ripara"> <span>Ripara i capitoli con errori <i>il testo non cambia, si corregge solo il codice</i></span></label>
         <label class="sp"><input type="checkbox" id="o-leggere"> <span>Riduci le immagini alla risoluzione del Kobo <i>file più leggero, stessa resa sullo schermo</i></span></label>
       </div>
-      <p><button type="button" id="b-togli">Togli questo libro dal banco</button></p>
-      <p class="nota">I libri restano in questo browser finché non premi «Invia».</p>
+      <div class="riga"><button type="button" id="b-versioni">Versioni precedenti</button><button type="button" id="b-togli">Togli questo libro dal banco</button></div>
+      <p class="nota">Le modifiche restano su questo dispositivo finché non salvi su Drive.</p>
     </div>
   </section>
 </main>
 
 <footer id="barra">
-  <div id="nome"><label for="nomefile">Nome del file</label><span><input id="nomefile" spellcheck="false"><b id="est">.epub</b></span></div>
+  <div id="nome"><label for="nomefile">Nome del file</label><span><input id="nomefile" spellcheck="false"><b id="est">.epub</b><button type="button" id="b-nome" title="Rinomina il file con titolo e autore">Da titolo e autore</button></span></div>
   <p id="esito" role="status"></p>
   <button type="button" id="b-scarica">Scarica</button>
-  <button type="button" id="b-invia">Invia a Google Drive</button>
+  <button type="button" id="b-invia">Salva su Drive</button>
 </footer>
 
 <p id="avviso" role="status" hidden><span></span><button type="button" hidden></button></p>
 <div id="rilascia" hidden><p>Lascia qui i libri</p></div>
 
 <dialog id="d-drive" aria-labelledby="dd-t">
-  <h2 id="dd-t">Cartella di Google Drive</h2>
-  <p id="dd-stato"></p>
+  <h2 id="dd-t">Google Drive</h2>
+  <p id="dd-stato" class="esito" role="status" hidden></p>
   <div id="dd-lista"></div>
-  <p class="riga"><button type="button" id="dd-cerca" class="forte">Trova la cartella del Kobo</button><button type="button" id="dd-radice">Usa «Il mio Drive»</button></p>
-  <form id="dd-altra" class="riga"><label for="dd-nome">Altra cartella</label><input id="dd-nome" placeholder="Nome, o link della cartella" autocomplete="off"><button>Usa</button></form>
-  <details id="dd-guida"><summary>Come collegare il Kobo a Google Drive (una volta sola)</summary>
-    <ol>
-      <li>Sul Kobo, con il Wi‑Fi attivo: Home, poi Altro, poi Il mio Google Drive, poi Inizia. Compare un codice.</li>
-      <li>Apri <a href="https://www.kobo.com/googledrive" target="_blank" rel="noopener">kobo.com/googledrive</a>, scrivi il codice e accetta. Usa lo stesso account Google collegato a Claude.</li>
-      <li>Il Kobo crea su Drive la cartella «Rakuten Kobo». Torna qui e premi «Trova la cartella del Kobo».</li>
-      <li>Dopo ogni invio, sul Kobo premi Sincronizza, poi apri Il mio Google Drive e tocca il libro.</li>
-    </ol>
-    <p class="nota">Secondo la guida Kobo funziona su Forma, Sage, Elipsa, Elipsa 2E e Libra Colour con firmware 4.37 o successivo. Con gli altri modelli usa «Scarica» e copia il file via USB.</p>
-  </details>
-  <p class="riga fine"><button type="button" id="dd-chiudi">Chiudi</button></p>
+  <div id="dd-entra">
+    <p>Hai già collegato un altro dispositivo? Incolla qui il suo codice.</p>
+    <button type="button" id="dd-incolla" class="forte">Incolla il codice</button>
+    <form id="dd-codice" class="riga stretta"><input id="dd-cod" aria-label="Codice di collegamento" placeholder="Codice di collegamento" autocomplete="off" autocapitalize="off" spellcheck="false"><button>Collega</button></form>
+    <details id="dd-guida"><summary>È la prima volta: prepara il collegamento dal computer</summary>
+      <p class="nota">Serve un piccolo script nel tuo account Google: dà a questa app il permesso di usare il tuo Drive, senza farti accedere ogni volta. Si fa una volta sola.</p>
+      <ol>
+        <li>Con l’account Google del Kobo apri un <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">nuovo progetto Apps Script</a>.</li>
+        <li>Cancella quello che c’è nell’editor e incolla lo script. <button type="button" id="dd-copia">Copia lo script</button></li>
+        <li>A sinistra, accanto a «Servizi», premi +, scegli «Drive API» e aggiungila. Poi salva.</li>
+        <li>In alto a destra premi «Esegui il deployment», «Nuovo deployment», tipo «App web». Esegui come: te stesso. Chi può accedere: Chiunque.</li>
+        <li>Autorizza l’accesso. Google avvisa che l’app non è verificata, perché l’hai creata tu: apri «Avanzate» e continua.</li>
+        <li>Copia l’URL dell’app web e incollalo qui.</li>
+      </ol>
+      <form id="dd-ponte" class="riga stretta"><input id="dd-url" aria-label="URL dell’app web" placeholder="https://script.google.com/…/exec" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="url"><button class="forte">Collega</button></form>
+    </details>
+  </div>
+  <div id="dd-dentro">
+    <p id="dd-cart"></p>
+    <p id="dd-chi" class="nota"></p>
+    <details id="dd-cambia"><summary>Cambia cartella</summary>
+      <form id="dd-altra" class="riga stretta"><input id="dd-link" aria-label="Link della cartella" placeholder="Link della cartella di Drive" autocomplete="off" inputmode="url"><button>Usa</button></form>
+      <p class="riga"><button type="button" id="dd-cerca">Trova la cartella del Kobo</button></p>
+      <p class="nota">La cartella «Rakuten Kobo» la crea il Kobo quando lo colleghi: Altro, Il mio Google Drive, poi il codice su <a href="https://www.kobo.com/googledrive" target="_blank" rel="noopener">kobo.com/googledrive</a>.</p>
+    </details>
+    <details id="dd-altro"><summary>Collega l’iPhone o un altro dispositivo</summary>
+      <p class="riga"><button type="button" id="dd-mostra">Mostra il codice QR</button><button type="button" id="dd-cod-copia">Copia il codice</button></p>
+      <div id="dd-qr" hidden><canvas id="dd-tela" role="img" aria-label="Codice QR per collegare un altro dispositivo"></canvas><p>Inquadralo con la fotocamera dell’iPhone e segui i passi.</p></div>
+      <p class="nota">Chi ha questo codice può entrare nel tuo Google Drive: non mandarlo ad altri.</p>
+    </details>
+  </div>
+  <p class="riga fine"><button type="button" id="dd-scollega" class="piano">Scollega questo dispositivo</button><button type="button" id="dd-chiudi">Chiudi</button></p>
+</dialog>
+<dialog id="d-versioni" aria-labelledby="dv-t"><h2 id="dv-t">Versioni precedenti</h2><p id="dv-stato" role="status"></p><ul id="dv-lista"></ul><p class="riga fine"><button type="button" id="dv-chiudi">Chiudi</button></p></dialog>
+<dialog id="d-home" aria-labelledby="dh-t"><h2 id="dh-t">Mettila sulla Home</h2>
+  <ol>
+    <li>Copia il tuo codice: l’app sulla Home parte vuota e te lo chiede una volta. <button type="button" id="dh-copia" class="forte">Copia il codice</button></li>
+    <li>Tocca Condividi in Safari, poi «Aggiungi alla schermata Home».</li>
+    <li>Apri Officina dalla Home, tocca «Collega Google Drive», poi «Incolla il codice».</li>
+  </ol>
+  <p class="riga fine"><button type="button" id="dh-chiudi">Chiudi</button></p>
 </dialog>
 <dialog id="d-chiedi" aria-labelledby="dc-t"><h2 id="dc-t"></h2><p id="dc-p"></p><p class="riga fine" id="dc-b"></p></dialog>
 
+<script src="config.js"></script>
 <script src="motore.js"></script>
+<script src="drive.js"></script>
 <script src="app.js"></script>
+<script src="libreria.js"></script>
 </body>
 </html>
