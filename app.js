@@ -23,10 +23,10 @@
   const KOBO = { libra: { w: 404, h: 538, tasti: 1, colore: 1 }, sage: { w: 461, h: 614, tasti: 1 }, elipsa: { w: 594, h: 792 }, clara: { w: 343, h: 463 } };
 
   let tAvviso;
-  function avviso(t, azione, fai) {
+  function avviso(t, azione, fai, resta) {
     const a = $('avviso'), b = a.lastElementChild;
     a.firstElementChild.textContent = t; b.hidden = !azione; b.textContent = azione || ''; b.onclick = () => { a.hidden = true; fai(); };
-    a.hidden = false; clearTimeout(tAvviso); tAvviso = setTimeout(() => a.hidden = true, azione ? 9000 : 6000);
+    a.hidden = false; clearTimeout(tAvviso); if (!resta) tAvviso = setTimeout(() => a.hidden = true, azione ? 9000 : 6000);
   }
   const spiega = e => e instanceof M.Problema || e instanceof Drive.Errore ? e.message : (console.error(e), 'Qualcosa non ha funzionato con questo file. Riprova, o ricaricalo.');
   function chiedi(titolo, testo, scelte) {

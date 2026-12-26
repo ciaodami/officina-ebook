@@ -74,8 +74,8 @@
     $('lib-tipi').replaceChildren(...R.TIPI.filter(([k]) => conta.has(k)).map(([k, t]) => el('button', { type: 'button', onclick: () => { tipo = tipo === k ? '' : k; disegna(); }, aria: { pressed: tipo === k } }, t, el('b', { textContent: conta.get(k) }))));
     $('n-sist').textContent = rotti || ''; $('n-sist').hidden = !rotti;
     for (const x of $('lib-solo').children) x.setAttribute('aria-pressed', x.dataset.v === solo);
-    const da = file.filter(f => !fresca(f)).length;
-    $('lib-conta').textContent = errore || [file.length ? num(file.length, 'libro', 'libri') + (cartella ? ` in «${cartella.nome}»` : '') : '', da && file.length && inLettura ? `leggo i dati dei libri, ne mancano ${da}` : '', m.length !== l.length ? `${m.length} mostrati` : ''].filter(Boolean).join(' · ');
+    const vecchi = file.filter(f => !fresca(f)), dg = vecchi.filter(grande).length, da = vecchi.length - dg;
+    $('lib-conta').textContent = errore || [file.length ? num(file.length, 'libro', 'libri') + (cartella ? ` in «${cartella.nome}»` : '') : '', da && inLettura ? `leggo i dati dei libri, ne mancano ${da}` : dg && inGrandi ? `leggo ancora ${num(dg, 'PDF grande', 'PDF grandi')}` : '', m.length !== l.length ? `${m.length} mostrati` : ''].filter(Boolean).join(' · ');
     $('lib-conta').classList.toggle('male', !!errore);
     $('lib-barra').hidden = !l.length && !D.collegato();
     strisciaNomi();
@@ -118,19 +118,24 @@
     return M.inBlob(c, 'image/jpeg', .82);
   }
   const scheda = (f, m, cop, mini) => ({ id: f.id, ver: f.ver, v: R.VERSIONE, titolo: m.title || '', autore: m.author || '', serie: m.series || '', genere: m.tags || '', editore: m.publisher || '', data: m.date || '', lingua: m.lang || '', trama: R.trama(m.desc), cop, mini, guasto: '' });
+  /* La prima pagina di un PDF pesante può richiedere minuti: i dati non la aspettano, la copertina arriva dopo. */
+  let inGrandi = false;
+  const provati = new Set(), grande = f => ePdf(f) && f.size >= 1.5e6, ePdf = f => /pdf$/i.test(f.mimeType) || /\.pdf$/i.test(f.name);
   async function leggi(f) {
     const s = scheda(f, {}, false, null);
     try {
-      if (/pdf$/i.test(f.mimeType) || /\.pdf$/i.test(f.name)) {
-        const js = await M.lib('pdfjs'), base = { isEvalSupported: false }; let rotto, guaio = new Promise((_, no) => { rotto = no; });
-        if (f.size < 1.5e6) base.data = new Uint8Array(await (await D.scarica(f)).arrayBuffer());
-        else { const t = new js.PDFDataRangeTransport(f.size, null); t.requestDataRange = (a, z) => D.pezzo(f, a, z - 1).then(u => t.onDataRange(a, u.slice()), rotto); Object.assign(base, { range: t, disableAutoFetch: true, disableStream: true, rangeChunkSize: 131072 }); }
+      if (ePdf(f)) {
+        const js = await M.lib('pdfjs'), base = { isEvalSupported: false }; let rotto, tardi = false, guaio = new Promise((_, no) => { rotto = no; });
+        if (!grande(f)) base.data = new Uint8Array(await (await D.scarica(f)).arrayBuffer());
+        else { const t = new js.PDFDataRangeTransport(f.size, null); t.requestDataRange = (a, z) => D.pezzo(f, a, z - 1).then(u => t.onDataRange(a, u.slice()), rotto); Object.assign(base, { range: t, disableAutoFetch: true, disableStream: true, rangeChunkSize: f.size > 2e7 ? 1048576 : 131072 }); }
         const c = js.getDocument(base);
         try {
           const d = await Promise.race([c.promise, guaio]), { info = {}, metadata } = await Promise.race([d.getMetadata(), guaio]);
           Object.assign(s, scheda(f, M.metaPdf(info, metadata), false, null));
-          s.mini = await M.inBlob(await Promise.race([M.paginaPdf({ doc: d }, 1, 320, 480), guaio]), 'image/jpeg', .82); s.cop = true;
-        } catch (e) { if (e?.name !== 'PasswordException') throw e; s.guasto = 'Protetto da password'; } finally { guaio.catch(() => {}); c.destroy(); }
+          const foto = Promise.race([M.paginaPdf({ doc: d }, 1, 320, 480), guaio]).then(t => M.inBlob(t, 'image/jpeg', .82)); s.cop = true; provati.add(f.id);
+          s.mini = await Promise.race([foto, new Promise(ok => setTimeout(ok, 8000, null))]);
+          if (!s.mini) { tardi = true; foto.then(mini => { const o = schede.get(f.id); if (o?.ver === f.ver && !o.mini) { o.mini = mini; DB.indice.metti(o); traPoco(); } }).catch(() => {}).finally(() => c.destroy()); }
+        } catch (e) { if (e?.name !== 'PasswordException') throw e; s.guasto = 'Protetto da password'; } finally { guaio.catch(() => {}); if (!tardi) c.destroy(); }
       } else {
         const z = await D.archivio(f), x = await M.scheda(z);
         Object.assign(s, scheda(f, x.meta, !!x.cop.path, null));
@@ -144,15 +149,31 @@
   }
   let giro = 0;
   async function indicizza() {
-    const g = ++giro, coda = file.filter(f => !fresca(f)).sort((a, b) => b.createdTime.localeCompare(a.createdTime));
-    if (!coda.length) return dopo(); inLettura = true; disegna();
+    grandi();
+    const g = ++giro, coda = file.filter(f => !fresca(f) && !grande(f)).sort((a, b) => b.createdTime.localeCompare(a.createdTime));
+    if (!coda.length) { rifoto(); return dopo(); } inLettura = true; disegna();
     await Promise.all([1, 2, 3].map(async () => {
       for (let f; g === giro && (f = coda.shift());) {
         try { const s = await leggi(f); if (g !== giro) return; schede.set(f.id, s); DB.indice.metti(s); traPoco(); }
         catch (e) { if (e.tipo === 'assente') continue; coda.length = 0; if (g === giro && e.tipo !== 'rete') { errore = spiega(e); } return; }
       }
     }));
-    if (g === giro) { inLettura = false; disegna(); await dopo(); }
+    if (g === giro) { inLettura = false; disegna(); rifoto(); await dopo(); }
+  }
+  /* Su certi PDF Google impiega più di dieci secondi a ogni richiesta: si leggono per conto loro, senza fermare gli altri libri. */
+  const persi = new Set();
+  async function grandi() {
+    if (inGrandi) return; inGrandi = true;
+    try {
+      for (let f; (f = file.find(f => grande(f) && !fresca(f) && !persi.has(f.id + f.ver)));) {
+        try { const s = await leggi(f); if (file.some(x => x.id === f.id && x.ver === f.ver)) { schede.set(f.id, s); DB.indice.metti(s); traPoco(); } else persi.add(f.id + f.ver); }
+        catch (e) { if (e.tipo !== 'assente') return; persi.add(f.id + f.ver); }
+      }
+    } finally { inGrandi = false; disegna(); dopo(); }
+  }
+  /* Copertine rimaste indietro l'altra volta, per esempio perché l'app è stata chiusa prima che arrivassero. */
+  async function rifoto() {
+    for (const f of file) { const o = schede.get(f.id); if (!ePdf(f) || provati.has(f.id) || !fresca(f) || !o.cop || o.mini) continue; provati.add(f.id); try { const s = await leggi(f); if (s.mini && schede.get(f.id) === o) { o.mini = s.mini; DB.indice.metti(o); traPoco(); } } catch { return; } }
   }
 
   /* ---------- apertura ---------- */
@@ -401,7 +422,7 @@
 
   if ('serviceWorker' in navigator && isSecureContext) {
     navigator.serviceWorker.register('sw.js').then(r => {
-      const nuova = () => r.waiting && navigator.serviceWorker.controller && avviso('È pronta una versione nuova di Officina.', 'Aggiorna', () => { navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true }); r.waiting.postMessage('attiva'); });
+      const nuova = () => r.waiting && navigator.serviceWorker.controller && avviso('È pronta una versione nuova di Officina.', 'Aggiorna', () => { navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true }); r.waiting.postMessage('attiva'); }, true);
       nuova(); r.addEventListener('updatefound', () => r.installing?.addEventListener('statechange', e => e.target.state === 'installed' && nuova()));
     }).catch(e => console.warn(e));
   }
