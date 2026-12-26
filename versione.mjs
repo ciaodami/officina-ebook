@@ -3,7 +3,7 @@
 import { readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 
-const file = ['index.html', 'stile.css', 'config.js', 'motore.js', 'drive.js', 'regole.js', 'app.js', 'libreria.js', 'ponte.gs', 'manifest.webmanifest',
+const file = ['index.html', 'stile.css', 'config.js', 'motore.js', 'drive.js', 'regole.js', 'kobo.js', 'app.js', 'libreria.js', 'ponte.gs', 'manifest.webmanifest',
   ...['font', 'icone', 'lib'].flatMap(d => readdirSync(d).filter(f => !f.endsWith('.txt')).map(f => d + '/' + f))].sort();
 const h = createHash('sha256'); for (const f of file) h.update(f).update(readFileSync(f));
 const prima = readFileSync('sw.js', 'utf8');

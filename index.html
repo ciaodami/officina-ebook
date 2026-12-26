@@ -30,13 +30,14 @@
 <section id="libreria" aria-label="Libreria">
   <div id="lib-barra">
     <input type="search" id="lib-cerca" placeholder="Cerca titolo o autore" aria-label="Cerca nella libreria" autocomplete="off">
-    <div class="seg" id="lib-solo" role="group" aria-label="Quali libri mostrare"><button type="button" data-v="tutti">Tutti</button><button type="button" data-v="sistemare">Da sistemare <b id="n-sist" hidden></b></button></div>
+    <div class="seg" id="lib-solo" role="group" aria-label="Quali libri mostrare"><button type="button" data-v="tutti">Tutti</button><button type="button" data-v="sistemare">Da sistemare <b id="n-sist" hidden></b></button><button type="button" data-v="kobo">Sul Kobo</button></div>
     <select id="lib-ordine" aria-label="Ordina per"><option value="recenti">Ultimi aggiunti</option><option value="titolo">Titolo</option><option value="autore">Autore</option></select>
     <button type="button" id="lib-aggiorna" class="tondo" aria-label="Aggiorna la libreria" title="Aggiorna la libreria"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.5-5.8M20 3.5V8h-4.500"/></svg></button>
     <label class="btn forte" id="lib-aggiungi" for="f-libri">Aggiungi libri</label>
   </div>
   <div id="lib-tipi" class="riga" role="group" aria-label="Che cosa sistemare" hidden></div>
   <div id="nomi-striscia" class="striscia" hidden><p id="ns-testo"></p><button type="button" id="ns-si" class="forte">Vedi e rinomina</button><button type="button" id="ns-no">Non ora</button></div>
+  <div id="kobo-striscia" class="striscia" hidden><p id="ks-testo"></p><button type="button" id="ks-fatto" class="forte">Ho sincronizzato</button><button type="button" id="ks-cavo">Leggi dal Kobo</button></div>
   <div id="installa" class="striscia" hidden><p id="in-testo"></p><button type="button" id="in-si">Installa</button><button type="button" id="in-no">Non ora</button></div>
   <p id="lib-passo" role="status" hidden></p>
   <p id="lib-conta" role="status"></p>
@@ -155,7 +156,7 @@
         <label class="sp"><input type="checkbox" id="o-ripara"> <span>Ripara i capitoli con errori <i>il testo non cambia, si corregge solo il codice</i></span></label>
         <label class="sp"><input type="checkbox" id="o-leggere"> <span>Riduci le immagini alla risoluzione del Kobo <i>file più leggero, stessa resa sullo schermo</i></span></label>
       </div>
-      <div class="riga"><button type="button" id="b-versioni">Versioni precedenti</button><button type="button" id="b-togli">Togli questo libro dal banco</button><button type="button" id="b-cestino" class="male">Sposta nel cestino</button></div>
+      <div class="riga"><button type="button" id="b-versioni">Versioni precedenti</button><button type="button" id="b-togli">Togli questo libro dal banco</button><button type="button" id="b-kobo"></button><button type="button" id="b-cestino" class="male">Sposta nel cestino</button></div>
       <p class="nota">Le modifiche restano su questo dispositivo finché non salvi su Drive.</p>
     </div>
   </section>
@@ -212,10 +213,18 @@
 <dialog id="d-versioni" aria-labelledby="dv-t"><h2 id="dv-t">Versioni precedenti</h2><p id="dv-stato" role="status"></p><ul id="dv-lista"></ul><p class="riga fine"><button type="button" id="dv-chiudi">Chiudi</button></p></dialog>
 <dialog id="d-nomi" aria-labelledby="dn-t"><h2 id="dn-t">Nomi dei file</h2>
   <p id="dn-stato" role="status"></p>
-  <ul id="dn-lista"></ul>
+  <ul id="dn-lista" class="scelte"></ul>
   <p id="dn-nota" class="nota"></p>
   <p class="riga fine"><button type="button" id="dn-indietro" class="piano">Rimetti i nomi di prima</button><button type="button" id="dn-spegni">Spegni</button><button type="button" id="dn-chiudi">Chiudi</button><button type="button" id="dn-si" class="forte"></button></p>
 </dialog>
+<dialog id="d-scelta" aria-labelledby="ds-t"><h2 id="ds-t"></h2>
+  <p id="ds-testo"></p>
+  <button type="button" id="ds-tutti" class="piano"></button>
+  <ul id="ds-lista" class="scelte"></ul>
+  <p id="ds-nota" class="nota"></p>
+  <p class="riga fine"><button type="button" id="ds-chiudi">Annulla</button><button type="button" id="ds-si" class="forte"></button></p>
+</dialog>
+<input type="file" id="f-kobo" class="nasc" tabindex="-1" aria-label="Registro del Kobo, KoboReader.sqlite">
 <dialog id="d-home" aria-labelledby="dh-t"><h2 id="dh-t">Mettila sulla Home</h2>
   <ol>
     <li>Copia il tuo codice: l’app sulla Home parte vuota e te lo chiede una volta. <button type="button" id="dh-copia" class="forte">Copia il codice</button></li>
@@ -230,6 +239,7 @@
 <script src="motore.js"></script>
 <script src="drive.js"></script>
 <script src="regole.js"></script>
+<script src="kobo.js"></script>
 <script src="app.js"></script>
 <script src="libreria.js"></script>
 </body>

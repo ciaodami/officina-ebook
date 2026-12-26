@@ -1,7 +1,7 @@
 /* Tiene l'app sul dispositivo, così si apre subito e anche senza rete. I libri e Google Drive non passano mai da qui.
    VERSIONE ed ELENCO li scrive versione.mjs: va lanciato prima di ogni pubblicazione. */
-const VERSIONE = '771cf5ae4980';
-const ELENCO = ["./","app.js","config.js","drive.js","font/hanken-latin-ext.woff2","font/hanken-latin.woff2","font/literata-latin-corsivo.woff2","font/literata-latin-ext.woff2","font/literata-latin.woff2","icone/apple-touch-icon.png","icone/icona-192.png","icone/icona-512.png","icone/icona-piena-512.png","icone/icona.svg","lib/jszip.min.js","lib/pdf-lib.min.js","lib/pdf.min.js","lib/pdf.worker.min.js","lib/purify.min.js","lib/qrcode.js","libreria.js","manifest.webmanifest","motore.js","ponte.gs","regole.js","stile.css"];
+const VERSIONE = '516d16086bfd';
+const ELENCO = ["./","app.js","config.js","drive.js","font/hanken-latin-ext.woff2","font/hanken-latin.woff2","font/literata-latin-corsivo.woff2","font/literata-latin-ext.woff2","font/literata-latin.woff2","icone/apple-touch-icon.png","icone/icona-192.png","icone/icona-512.png","icone/icona-piena-512.png","icone/icona.svg","kobo.js","lib/jszip.min.js","lib/pdf-lib.min.js","lib/pdf.min.js","lib/pdf.worker.min.js","lib/purify.min.js","lib/qrcode.js","libreria.js","manifest.webmanifest","motore.js","ponte.gs","regole.js","stile.css"];
 
 self.addEventListener('install', e => e.waitUntil(caches.open('officina-' + VERSIONE).then(c => c.addAll(ELENCO.map(u => new Request(u, { cache: 'reload' }))))));
 self.addEventListener('activate', e => e.waitUntil((async () => {

@@ -202,11 +202,13 @@ const Drive = (() => {
   const segno = mio => mio === undefined ? {} : { appProperties: { nome: mio ? 'mio' : null } };
   const ritocca = async (id, dati) => { const f = await (await chiama(`${C.api}/files/${id}?fields=${CAMPI}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json; charset=UTF-8' }, body: JSON.stringify(dati) })).json(); return { ...f, size: +f.size || 0, ver: versione(f) }; };
   const rinomina = (id, nome, mio) => ritocca(id, { ...(nome ? { name: nome } : {}), ...segno(mio) });
+  /* Quello che si sa del Kobo: `kobo` è la versione del file che sta sul lettore, `letto` da 0 a 100. Anche questi segni stanno su Drive. */
+  const segnaKobo = (id, kobo, letto) => ritocca(id, { appProperties: { kobo: kobo || null, ...(letto === undefined && kobo ? {} : { letto: letto == null ? null : String(letto) }) } });
   /* Solo il cestino, mai l'eliminazione definitiva: Google tiene il file 30 giorni e si può rimettere. */
   const cestina = (id, si = true) => ritocca(id, { trashed: si });
 
   const versioni = async id => ((await (await chiama(`${C.api}/files/${id}/revisions?pageSize=200&fields=revisions(id,modifiedTime,size)`)).json()).revisions || []).reverse();
   const versioneVecchia = async (id, r) => (await chiama(`${C.api}/files/${id}/revisions/${encodeURIComponent(r)}?alt=media`)).blob();
 
-  return { Errore, CARTELLA, collegato: () => !!ponte, chi: () => ponte?.chi || '', indirizzoValido, chiaveNuova, script, codice, leggiCodice, collega, scollega, cartelle, file, elenco, scarica, pezzo, archivio, invia, rinomina, cestina, versioni, versioneVecchia, versione, sha };
+  return { Errore, CARTELLA, collegato: () => !!ponte, chi: () => ponte?.chi || '', indirizzoValido, chiaveNuova, script, codice, leggiCodice, collega, scollega, cartelle, file, elenco, scarica, pezzo, archivio, invia, rinomina, segnaKobo, cestina, versioni, versioneVecchia, versione, sha };
 })();

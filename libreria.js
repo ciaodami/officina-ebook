@@ -11,6 +11,17 @@
   const fresca = f => { const s = schede.get(f.id); return s?.ver === f.ver && s.v === R.VERSIONE; };
   const nomiGiusti = () => R.nomi(file, f => fresca(f) ? schede.get(f.id) : null);
 
+  /* ---------- sul Kobo o no ---------- */
+  /* Drive non lo sa: il segno lo mette l'utente dopo aver sincronizzato, oppure arriva dal registro del Kobo collegato col cavo.
+     Vale per la versione del file che c'era allora: se il libro cambia, sul Kobo c'è ancora quella di prima. */
+  const statoKobo = f => { const k = f?.appProperties?.kobo; return !k ? 'no' : k === f.ver ? 'si' : 'prima'; };
+  const segnati = () => file.some(f => f.appProperties?.kobo), letto = f => { const n = f.appProperties?.letto; return n == null ? '' : +n === 100 ? 'finito' : +n ? `letto al ${n}%` : 'da leggere'; };
+  const SPUNTA = { si: 'M5 12.5l4.500 4.500L19 7.500', prima: 'M20 12a8 8 0 1 1-2.500-5.800M20 3.500V8h-4.500' };
+  function icona(k) { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); for (const [a, v] of Object.entries({ viewBox: '0 0 24 24', width: 16, height: 16, fill: 'none', stroke: 'currentColor', 'stroke-width': 2.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' })) s.setAttribute(a, v); p.setAttribute('d', SPUNTA[k]); s.append(p); return s; }
+  const TESTO = { si: 'Sul Kobo', prima: 'Da riscaricare', no: 'Non ancora' };
+  const bollo = f => { const k = statoKobo(f); return el('span', { className: 'kobo ' + k }, k === 'no' ? null : icona(k), TESTO[k]); };
+  const bollino = f => { const k = statoKobo(f); return k === 'no' ? null : el('span', { className: 'kobo ' + k, title: TESTO[k] }, icona(k)); };
+
   /* ---------- griglia ---------- */
   const immagine = (id, blob) => { if (!blob) return null; const v = icone.get(id); if (v?.blob === blob) return v.url; if (v) URL.revokeObjectURL(v.url); const url = URL.createObjectURL(blob); icone.set(id, { blob, url }); return url; };
   const figura = (f, b, s) => b ? b.vista?.url || b.orig?.url || immagine('b' + b.id, b.mini) : s?.mini ? immagine(f.id, s.mini) : null;
@@ -19,7 +30,7 @@
     const u = figura(f, b, s), gravi = note.filter(x => !x.poco), formato = /\.pdf$/i.test(f?.name || b?.nome) ? 'PDF' : 'EPUB';
     const segno = segnoDi(b);
     const t = el('button', { type: 'button', className: 'tess' + (segno ? ' lavoro' : ''), onclick: () => apriVoce(f, b, t) },
-      el('span', { className: 'cop' }, u ? el('img', { src: u, alt: '', loading: 'lazy', decoding: 'async' }) : el('span', { className: 'vuota' + (f && !s ? ' attesa' : '') }, el('b', { textContent: titolo })), formato === 'PDF' ? el('i', { textContent: 'PDF' }) : null),
+      el('span', { className: 'cop' }, u ? el('img', { src: u, alt: '', loading: 'lazy', decoding: 'async' }) : el('span', { className: 'vuota' + (f && !s ? ' attesa' : '') }, el('b', { textContent: titolo })), formato === 'PDF' ? el('i', { textContent: 'PDF' }) : null, f ? bollino(f) : null),
       el('b', { textContent: titolo }), el('small', { textContent: autore || 'Autore mancante' }), segno || gravi.length ? el('em', { textContent: segno || gravi[0].t + (gravi.length > 1 ? ` +${gravi.length - 1}` : '') }) : null);
     if (f) t.dataset.id = f.id;
     return t;
@@ -32,11 +43,11 @@
     const dati = m && O.daSalvare(b) ? [m.publisher, O.pagineDi(b.core?.fogli || s?.pagine), m.tags, R.anno(m.date), m.lang && lingua(m.lang)] : s ? [s.editore, O.pagineDi(s.pagine), s.genere, R.anno(s.data), s.lingua && lingua(s.lingua)] : [];
     const t = el('button', { type: 'button', className: 'voce' + (segno ? ' lavoro' : ''), onclick: () => apriVoce(f, b, t) },
       el('span', { className: 'cop' }, u ? el('img', { src: u, alt: '', loading: 'lazy', decoding: 'async' }) : el('span', { className: 'vuota' + (f && !s ? ' attesa' : '') })),
-      el('b', { textContent: titolo }),
-      R.autori(autore, ordine).length > 1 ? el('small', { textContent: 'di ' + R.firma(autore, ordine) }) : null,
+      el('b', { textContent: titolo }), f && solo !== 'kobo' && segnati() ? bollo(f) : null,
+      (solo === 'kobo' && autore) || R.autori(autore, ordine).length > 1 ? el('small', { textContent: 'di ' + R.firma(autore, ordine) }) : null,
       dati.some(Boolean) ? el('small', { textContent: dati.filter(Boolean).join(' · ') }) : null,
       extra ? el('small', { textContent: extra }) : null,
-      f && (extra || note.some(x => x.k === 'nome')) ? el('small', { textContent: 'File: ' + f.name }) : null,
+      f && (extra && solo !== 'kobo' || note.some(x => x.k === 'nome')) ? el('small', { textContent: 'File: ' + f.name }) : null,
       segno || gravi.length ? el('em', { textContent: [segno, ...gravi].filter(Boolean).join(' · ') }) : null,
       no.length && !segno ? el('em', { textContent: 'Manca: ' + no.join(', ') }) : null);
     if (f) t.dataset.id = f.id;
@@ -64,6 +75,21 @@
           el('button', { type: 'button', textContent: inCestino === f.id ? 'Sposto…' : 'Sposta nel cestino', disabled: !!inCestino, onclick: () => cestina(f), aria: { label: `Sposta nel cestino «${f.name}»` } }));
       }))));
   }
+  const quanti = k => file.filter(f => statoKobo(f) === k).length, riassunto = () => { const n = quanti('no'), p = quanti('prima'); return [n && `${n} non ancora sul Kobo`, p && `${p} da riscaricare`].filter(Boolean).join(' · ') || 'tutti già sul Kobo'; };
+  /* La vista «Sul Kobo»: che cosa manca sul lettore, che cosa è cambiato, che cosa si può togliere dalla cartella. */
+  function perKobo(m) {
+    const di = k => m.filter(v => v.f && statoKobo(v.f) === k), bt = (t, fai, classe = '') => el('button', { type: 'button', textContent: t, className: classe, disabled: inSegno || !!inCestino, onclick: fai });
+    const parte = (k, t, nota, azioni, sotto) => { const l = di(k); return l.length ? [el('section', { className: 'autore' }, el('h3', {}, el('b', { textContent: t }), el('small', { textContent: num(l.length, 'libro', 'libri') + (nota ? '. ' + nota : '') }), sotto?.(l)), el('div', {}, ...l.map(v => el('div', { className: 'copia' }, riga({ ...v, note: v.note.filter(x => !x.poco) }, k === 'no' ? '' : [letto(v.f), peso(v.f.size)].filter(Boolean).join(' · ')), el('div', { className: 'azioni' }, ...azioni(v.f))))))] : []; };
+    return [
+      ...parte('no', segnati() ? 'Non ancora sul Kobo' : 'Da segnare', segnati() ? '' : 'Non so ancora se sono sul Kobo.', f => [bt('È sul Kobo', () => segna([{ f, k: f.ver }]))]),
+      ...parte('prima', 'Da riscaricare', 'Li hai corretti dopo: sul Kobo c’è la versione di prima.', f => [bt('È aggiornato', () => segna([{ f, k: f.ver }]))]),
+      ...parte('si', 'Già sul Kobo', '', f => [bt('Non c’è', () => segna([{ f, k: null }]), 'piano'), bt(inCestino === f.id ? 'Sposto…' : 'Sposta nel cestino', () => cestina(f))], l => l.length > 1 ? bt('Togline più di uno', () => togliInsieme(l)) : null)];
+  }
+  function strisciaKobo() {
+    const s = $('kobo-striscia'), manca = file.filter(f => statoKobo(f) !== 'si').length; s.hidden = solo !== 'kobo' || !file.length; if (s.hidden) return;
+    $('ks-testo').textContent = (file.length > 100 ? `Dalla cartella il Kobo prende al massimo 100 file e tu ne hai ${file.length}: togli quelli già letti. ` : '') + (segnati() ? manca ? 'Hai premuto Sincronizza sul Kobo? Aggiorna i segni.' : 'Tutti i libri della cartella sono sul Kobo.' : 'Google Drive non dice quali libri hai già sul Kobo. Dimmelo tu dopo aver sincronizzato, oppure lo leggo dal Kobo collegato al computer.');
+    $('ks-fatto').hidden = !manca; $('ks-cavo').hidden = !cavo; for (const b of ['ks-fatto', 'ks-cavo']) $(b).disabled = inSegno;
+  }
   function voci() {
     const tutto = R.insieme(file, f => schede.get(f.id)), nomi = nomiGiusti();
     const l = O.libri.filter(b => !b.drive).map(b => ({ b, titolo: b.meta?.title || senzaEst(b.nome), autore: b.meta?.author, ordine: b.meta?.sort, note: [], q: 0 }));
@@ -77,21 +103,21 @@
   const cognome = v => v.autore ? M.ordina(R.primo(v.autore, v.ordine)) : '';
   function disegna() {
     const l = voci(), rotti = l.filter(v => v.note.length).length, q = piano(cerca).split(/\s+/).filter(Boolean);
-    const conta = new Map(); for (const v of l) for (const k of new Set(v.note.map(x => x.k))) conta.set(k, (conta.get(k) || 0) + 1);
+    const conta = new Map(); for (const v of l) for (const k of solo === 'kobo' ? v.f ? [statoKobo(v.f)] : [] : new Set(v.note.map(x => x.k))) conta.set(k, (conta.get(k) || 0) + 1);
     if (tipo && !conta.has(tipo)) tipo = '';
-    const m = l.filter(v => (solo === 'tutti' || (tipo ? v.note.some(x => x.k === tipo) : v.note.length)) && q.every(p => piano(`${v.titolo} ${v.autore || ''} ${v.s?.serie || ''} ${v.s?.genere || ''} ${v.f?.name || ''}`).includes(p)));
+    const m = l.filter(v => (solo === 'tutti' || solo === 'kobo' && v.f && (!tipo || statoKobo(v.f) === tipo) || solo === 'sistemare' && (tipo ? v.note.some(x => x.k === tipo) : v.note.length)) && q.every(p => piano(`${v.titolo} ${v.autore || ''} ${v.s?.serie || ''} ${v.s?.genere || ''} ${v.f?.name || ''}`).includes(p)));
     m.sort((a, b) => ordine === 'autore' ? cfr(cognome(a), cognome(b)) || cfr(chiave(a), chiave(b)) || cfr(a.titolo, b.titolo) : a.q - b.q || (ordine === 'titolo' ? cfr(a.titolo, b.titolo) : (b.f?.createdTime || '').localeCompare(a.f?.createdTime || '')));
-    const elencare = ordine === 'autore' || solo === 'sistemare'; $('griglia').classList.toggle('lista', elencare);
-    $('griglia').replaceChildren(...(solo === 'sistemare' && tipo === 'doppione' ? perCopie(m) : ordine === 'autore' ? perAutore(m) : m.map(v => elencare ? riga(v) : tessera(v))));
-    $('lib-tipi').hidden = solo !== 'sistemare' || !conta.size;
-    $('lib-tipi').replaceChildren(...R.TIPI.filter(([k]) => conta.has(k)).map(([k, t]) => el('button', { type: 'button', onclick: () => { tipo = tipo === k ? '' : k; disegna(); }, aria: { pressed: tipo === k } }, t, el('b', { textContent: conta.get(k) }))));
+    const elencare = ordine === 'autore' || solo !== 'tutti'; $('griglia').classList.toggle('lista', elencare);
+    $('griglia').replaceChildren(...(solo === 'kobo' ? perKobo(m) : solo === 'sistemare' && tipo === 'doppione' ? perCopie(m) : ordine === 'autore' ? perAutore(m) : m.map(v => elencare ? riga(v) : tessera(v))));
+    $('lib-tipi').hidden = solo === 'tutti' || conta.size < (solo === 'kobo' ? 2 : 1);
+    $('lib-tipi').replaceChildren(...(solo === 'kobo' ? [['no', 'Non ancora'], ['prima', 'Da riscaricare'], ['si', 'Già sul Kobo']] : R.TIPI).filter(([k]) => conta.has(k)).map(([k, t]) => el('button', { type: 'button', onclick: () => { tipo = tipo === k ? '' : k; disegna(); }, aria: { pressed: tipo === k } }, t, el('b', { textContent: conta.get(k) }))));
     $('n-sist').textContent = rotti || ''; $('n-sist').hidden = !rotti;
     for (const x of $('lib-solo').children) x.setAttribute('aria-pressed', x.dataset.v === solo);
     const vecchi = file.filter(f => !fresca(f)), dg = vecchi.filter(grande).length, da = vecchi.length - dg;
-    $('lib-conta').textContent = errore || [file.length ? num(file.length, 'libro', 'libri') + (cartella ? ` in «${cartella.nome}»` : '') : '', da && inLettura ? `leggo i dati dei libri, ne mancano ${da}` : dg && inGrandi ? `leggo ancora ${num(dg, 'PDF grande', 'PDF grandi')}` : '', m.length !== l.length ? `${m.length} mostrati` : ''].filter(Boolean).join(' · ');
+    $('lib-conta').textContent = errore || [file.length ? num(file.length, 'libro', 'libri') + (cartella ? ` in «${cartella.nome}»` : '') : '', da && inLettura ? `leggo i dati dei libri, ne mancano ${da}` : dg && inGrandi ? `leggo ancora ${num(dg, 'PDF grande', 'PDF grandi')}` : '', segnati() && solo !== 'kobo' ? riassunto() : '', m.length !== l.length ? `${m.length} mostrati` : ''].filter(Boolean).join(' · ');
     $('lib-conta').classList.toggle('male', !!errore);
     $('lib-barra').hidden = !l.length && !D.collegato();
-    strisciaNomi();
+    strisciaNomi(); strisciaKobo();
     vuota(l, m);
   }
   let tDis; const traPoco = () => { tDis ??= setTimeout(() => { tDis = null; disegna(); }, 250); };
@@ -106,13 +132,14 @@
   }
 
   /* ---------- aggiornamento dalla cartella ---------- */
-  let inCorso = null, inLettura = false;
+  /* toccato: l'ultima volta che un file è cambiato da qui. Un elenco chiesto prima è già vecchio e si richiede. */
+  let inCorso = null, inLettura = false, toccato = 0;
   function aggiorna() {
     if (!D.collegato() || !cartella) return Promise.resolve();
     return inCorso ??= (async () => {
       $('lib-aggiorna').classList.add('gira');
       try {
-        const id = cartella.id, da = Date.now(), l = (await D.elenco(id)).filter(f => !(tolti.get(f.id) >= da)); if (cartella?.id !== id) return;
+        const id = cartella.id; let da, l; do { da = Date.now(); l = (await D.elenco(id)).filter(f => !(tolti.get(f.id) >= da)); if (cartella?.id !== id) return; } while (toccato >= da);
         file = l; ultimo = Date.now(); errore = '';
         DB.indice.metti({ id: '#elenco', cartella: id, file });
         for (const k of schede.keys()) if (!l.some(f => f.id === k)) { schede.delete(k); DB.indice.via(k); }
@@ -266,15 +293,15 @@
   /* tolti: quando è stato cestinato ogni file, perché un elenco chiesto prima non lo faccia ricomparire. */
   let inCestino = null; const tolti = new Map();
   const ricorda = () => DB.indice.metti({ id: '#elenco', cartella: cartella.id, file });
+  function togli(f) { const s = schede.get(f.id); tolti.set(f.id, Date.now()); file = file.filter(x => x.id !== f.id); schede.delete(f.id); DB.indice.via(f.id); return s; }
   async function cestina(f, sempre) {
     if (inCestino) return; const b = O.libri.find(x => x.drive?.id === f.id);
     if (b?.inInvio) return avviso('Sto ancora salvando questo libro: riprova tra poco.');
     if (f.capabilities?.canTrash === false) return avviso('Google non permette di spostare questo file nel cestino: puoi farlo solo da Drive.');
     inCestino = f.id;
     try {
-      if ((sempre || b?.mod || !mem.get('cestino')) && await chiedi('Sposto il libro nel cestino?', `«${f.name}» sparisce dalla cartella che legge il Kobo.${b?.mod ? ' Le modifiche non salvate si perdono.' : ''} Nel cestino di Google Drive resta 30 giorni.`, [['Annulla', ''], ['Sposta nel cestino', 'si', 1]]) !== 'si') return;
-      disegna(); await D.cestina(f.id); mem.set('cestino', 1); tolti.set(f.id, Date.now());
-      const s = schede.get(f.id); file = file.filter(x => x.id !== f.id); schede.delete(f.id); DB.indice.via(f.id); ricorda();
+      if ((sempre || b?.mod || !mem.get('cestino')) && await chiedi('Sposto il libro nel cestino?', `«${f.name}» sparisce dalla cartella che legge il Kobo.${b?.mod ? ' Le modifiche non salvate si perdono.' : ''} Nel cestino di Google Drive resta 30 giorni.${statoKobo(f) === 'si' ? ' Kobo non spiega se la copia già scaricata resta sul lettore: dopo la prima volta sincronizza e controlla.' : ''}`, [['Annulla', ''], ['Sposta nel cestino', 'si', 1]]) !== 'si') return;
+      disegna(); await D.cestina(f.id); mem.set('cestino', 1); const s = togli(f); ricorda();
       if (b) { O.togli(b); if (O.inBanco()) O.vai('libreria'); }
       avviso(`«${f.name}» è nel cestino di Drive.`, 'Annulla', () => ripesca(f, s, b), true);
     } catch (e) { avviso(e.tipo === 'assente' ? 'Questo file su Drive non c’è già più.' : spiega(e)); if (e.tipo === 'assente') aggiorna(); }
@@ -288,7 +315,84 @@
       disegna(); avviso(`«${g.name}» è di nuovo nella libreria.`);
     } catch (e) { avviso(spiega(e), 'Riprova', () => ripesca(f, s, b), true); }
   }
+  /* Più libri insieme: si scelgono da un elenco e si possono rimettere tutti con «Annulla». */
+  async function togliInsieme(l) {
+    const liberi = l.filter(v => !v.b?.mod && !v.b?.inInvio && v.f.capabilities?.canTrash !== false), finiti = liberi.some(v => v.f.appProperties?.letto === '100');
+    const scelti = await scegliLibri({ titolo: 'Togli dalla cartella', testo: finiti ? 'Ho già scelto quelli che hai finito.' : 'Scegli i libri da spostare nel cestino di Google Drive.', nota: 'Restano nel cestino 30 giorni. Kobo non spiega se il libro già scaricato resta anche sul lettore: la prima volta provane uno solo, sincronizza e controlla.', l: liberi.map(v => ({ v, si: v.f.appProperties?.letto === '100', t: v.titolo, s: [R.firma(v.autore, v.ordine), letto(v.f), peso(v.f.size)].filter(Boolean).join(' · ') })), bottone: n => n ? `Sposta ${num(n, 'libro', 'libri')} nel cestino` : 'Scegli almeno un libro' });
+    if (!scelti?.length || inCestino) return; inCestino = 'più'; disegna(); const via = [];
+    try {
+      const r = await tuttiInsieme(scelti, async ({ v: { f } }) => { await D.cestina(f.id); via.push({ f, s: togli(f) }); });
+      if (via.length) avviso(`${num(via.length, 'libro spostato', 'libri spostati')} nel cestino di Drive.${r.guaio ? ' ' + spiega(r.guaio) : r.no ? ` ${r.no} non si possono spostare.` : ''}`, 'Annulla', () => ripescaInsieme(via), true); else avviso(r.guaio ? spiega(r.guaio) : 'Google non permette di spostare questi file.');
+    } finally { inCestino = null; disegna(); }
+  }
+  async function ripescaInsieme(l) {
+    const r = await tuttiInsieme(l, async x => { const g = await D.cestina(x.f.id, false); tolti.delete(g.id); if (!file.some(y => y.id === g.id)) file.push(g); if (x.s) { schede.set(x.s.id, x.s); DB.indice.metti(x.s); } x.ok = true; });
+    disegna(); const no = l.filter(x => !x.ok); if (no.length) avviso(r.guaio ? spiega(r.guaio) : `${num(no.length, 'libro non è tornato', 'libri non sono tornati')} nella cartella.`, 'Riprova', () => ripescaInsieme(no), true); else avviso(`${num(l.length, 'libro', 'libri')} di nuovo nella libreria.`);
+  }
   $('b-cestino').onclick = () => { const id = O.cur.drive.id, f = file.find(x => x.id === id); if (f) cestina(f, true); else avviso('Questo file non è più nella cartella.'); };
+
+  /* ---------- segni del Kobo ---------- */
+  let inSegno = false;
+  /* Un elenco di libri con le caselle: restituisce quelli scelti, o niente se si annulla. */
+  function scegliLibri({ titolo, testo, nota, l, bottone }) {
+    return new Promise(ok => {
+      const d = $('d-scelta'), tutti = $('ds-tutti'); $('ds-t').textContent = titolo; $('ds-testo').textContent = testo; $('ds-nota').textContent = nota || '';
+      $('ds-lista').replaceChildren(...l.map(x => { x.c = el('input', { type: 'checkbox', checked: x.si }); x.c.onchange = conta; return el('li', {}, el('label', {}, x.c, el('b', { textContent: x.t }), x.s ? el('small', { textContent: x.s }) : null)); }));
+      function conta() { const n = l.filter(x => x.c.checked).length; $('ds-si').textContent = bottone(n); $('ds-si').disabled = !n; tutti.textContent = n === l.length ? 'Togli tutte le spunte' : 'Seleziona tutti'; tutti.hidden = l.length < 3; }
+      tutti.onclick = () => { const v = l.some(x => !x.c.checked); l.forEach(x => { x.c.checked = v; }); conta(); };
+      let r = null; $('ds-si').onclick = () => { r = l.filter(x => x.c.checked); d.close(); }; $('ds-chiudi').onclick = () => d.close(); d.onclose = () => ok(r); conta(); d.showModal(); $('ds-lista').scrollTop = 0;
+    });
+  }
+  /* l: { f, k: versione sul Kobo o niente, letto }. */
+  async function segna(l, muto) {
+    if (inSegno) return; inSegno = true; disegna();
+    try {
+      const prima = l.map(({ f }) => ({ f, k: f.appProperties?.kobo || null, letto: f.appProperties?.letto ?? null }));
+      const r = await tuttiInsieme(l, async x => segnaNome(await D.segnaKobo(x.f.id, x.k, x.letto)));
+      if (r.guaio) { avviso(spiega(r.guaio)); return r; }
+      if (r.no) avviso(`Google non permette di segnare ${num(r.no, 'libro', 'libri')}.`);
+      else if (!muto) avviso(l.length > 1 ? `${num(l.length, 'libro segnato', 'libri segnati')} come già sul Kobo.` : l[0].k ? 'Segnato: è sul Kobo.' : 'Segnato: non è sul Kobo.', 'Annulla', () => segna(prima, true));
+      return r;
+    } finally { inSegno = false; disegna(); if (O.inBanco()) O.barra(); }
+  }
+  $('ks-fatto').onclick = async () => {
+    const l = voci().filter(v => v.f && statoKobo(v.f) !== 'si').sort((a, b) => cfr(a.titolo, b.titolo));
+    const r = await scegliLibri({ titolo: 'Che cosa c’è sul Kobo?', testo: 'Dopo la sincronizzazione i libri della cartella dovrebbero essere tutti sul Kobo. Togli la spunta a quelli che lì non vedi.', l: l.map(v => ({ v, si: true, t: v.titolo, s: [R.firma(v.autore, v.ordine), statoKobo(v.f) === 'prima' && 'corretto dopo l’ultima volta'].filter(Boolean).join(' · ') })), bottone: n => n ? `Segna ${num(n, 'libro', 'libri')} come sul Kobo` : 'Scegli almeno un libro' });
+    if (r?.length) segna(r.map(x => ({ f: x.v.f, k: x.v.f.ver })));
+  };
+  O.suBarra = b => { const f = b.drive && file.find(x => x.id === b.drive.id), k = statoKobo(f); $('b-kobo').hidden = !f; $('b-kobo').disabled = inSegno; $('b-kobo').textContent = k === 'si' ? 'Segna: non è sul Kobo' : 'Segna: è già sul Kobo'; };
+  $('b-kobo').onclick = () => { const f = file.find(x => x.id === O.cur.drive.id); if (f) segna([{ f, k: statoKobo(f) === 'si' ? null : f.ver }]); };
+
+  /* ---------- il Kobo collegato col cavo ---------- */
+  /* Sul telefono il Kobo non si può leggere. Dove il browser non sa aprire una cartella si sceglie il file a mano. */
+  const cavo = !!self.showDirectoryPicker || !matchMedia('(pointer:coarse)').matches;
+  const byte = async h => new Uint8Array(await (await h.getFile()).arrayBuffer());
+  async function dentro(dir, l) { let h = dir; for (const [i, n] of l.entries()) h = i < l.length - 1 ? await h.getDirectoryHandle(n) : await h.getFileHandle(n); return h; }
+  async function daCartella() {
+    let dir; try { dir = await showDirectoryPicker({ id: 'kobo', mode: 'read' }); } catch (e) { if (e.name === 'AbortError') return null; throw e; }
+    for (const [su, base] of [[['.kobo'], dir], [[], null]]) {
+      let h; try { h = await dentro(dir, [...su, 'KoboReader.sqlite']); } catch (e) { if (e.name === 'NotFoundError' || e.name === 'TypeMismatchError') continue; throw e; }
+      const wal = await dentro(dir, [...su, 'KoboReader.sqlite-wal']).then(byte).catch(() => null), l = Kobo.leggi(await byte(h), wal), r = [];
+      /* Se il registro dice dove sta il file, si guarda il file: potrebbe essere stato cancellato, e la sua dimensione è quella vera. */
+      for (const x of l) { const p = base && Kobo.percorso(x.id); if (p) try { x.dim = (await (await dentro(base, p)).getFile()).size; } catch (e) { if (e.name === 'NotFoundError') continue; } r.push(x); }
+      return r;
+    }
+    throw new Kobo.Illeggibile('In questa cartella non c’è il registro del Kobo. Scegli il disco «KOBOeReader», non una sua sottocartella.');
+  }
+  const daFile = () => new Promise((ok, no) => { const i = $('f-kobo'); i.value = ''; i.oncancel = () => ok(null); i.onchange = () => i.files[0].arrayBuffer().then(b => ok(Kobo.leggi(new Uint8Array(b))), no).catch(no); i.click(); });
+  $('ks-cavo').onclick = async () => {
+    const cartelle = !!self.showDirectoryPicker;
+    if (await chiedi('Leggi dal Kobo', 'Collega il Kobo al computer col cavo e sul suo schermo tocca «Connetti». ' + (cartelle ? 'Poi scegli il disco «KOBOeReader»: leggo quali libri ci sono e a che punto sei. Sul Kobo non cambia niente.' : 'Poi scegli il file «KoboReader.sqlite» nella cartella nascosta «.kobo». Sul Kobo non cambia niente.'), [['Annulla', ''], [cartelle ? 'Scegli il Kobo' : 'Scegli il file', 'si', 1]]) !== 'si') return;
+    try {
+      const libri = await (cartelle ? daCartella() : daFile()); if (!libri) return;
+      const { trovati, altri } = Kobo.abbina(file, libri, { scheda: f => schede.get(f.id), nomiPrima: f => storia.filter(v => v.id === f.id).flatMap(v => [v.da, v.a]) });
+      if (!trovati.size) return avviso(libri.length ? `Sul Kobo ci sono ${num(libri.length, 'libro', 'libri')}, ma nessuno di questa cartella. I segni restano come prima.` : 'Sul Kobo non trovo nessun libro. I segni restano come prima.', 'Ho capito', () => {}, true);
+      const l = file.map(f => { const t = trovati.get(f.id); return { f, k: t ? t.uguale ? f.ver : 'prima' : null, letto: t ? t.letto : null }; }).filter(({ f, k, letto }) => (f.appProperties?.kobo || null) !== k || (f.appProperties?.letto ?? null) !== (letto == null ? null : String(letto)));
+      const r = l.length ? await segna(l, true) : null; if (r?.guaio || r?.no) return;
+      const finiti = file.filter(f => statoKobo(f) === 'si' && f.appProperties.letto === '100').length;
+      avviso([`Letto il Kobo: ${num(quanti('si'), 'libro della cartella è già lì', 'libri della cartella sono già lì')}${finiti ? `, ${num(finiti, 'finito', 'finiti')}` : ''}`, quanti('prima') && `${num(quanti('prima'), 'è da riscaricare', 'sono da riscaricare')}`, quanti('no') && `${num(quanti('no'), 'non c’è ancora', 'non ci sono ancora')}`].filter(Boolean).join(', ') + '.' + (altri ? ` ${altri > 1 ? `Altri ${altri} libri sono` : 'Un altro libro è'} solo sul Kobo.` : ''), 'Ho capito', () => {}, true);
+    } catch (e) { avviso(e instanceof Kobo.Illeggibile ? e.message : e.name === 'NotReadableError' || e.name === 'NotFoundError' ? 'Il Kobo si è scollegato durante la lettura. Ricollegalo e riprova.' : spiega(e), 'Ho capito', () => {}, true); }
+  };
 
   /* ---------- nomi dei file: «Titolo - Autore» ---------- */
   /* mem «nomi»: 'auto' = li tengo in ordine da solo, 'no' = spento, niente = non ancora chiesto. */
@@ -301,6 +405,7 @@
     return R.nomi(file, f => f === i ? { titolo: m.title, autore: m.author, ordine: m.sort } : fresca(f) ? schede.get(f.id) : null).get(i.id) || null;
   };
   function segnaNome(f) {
+    toccato = Date.now();
     const i = file.findIndex(x => x.id === f.id); if (i >= 0) file[i] = f;
     const b = O.libri.find(x => x.drive?.id === f.id); if (b) { Object.assign(b.drive, { nome: f.name, mio: f.appProperties?.nome === 'mio' }); O.salva(b, 1); if (b === O.cur) O.barra(); }
   }
@@ -330,7 +435,7 @@
     if (n) avviso(n === 1 ? `File rinominato: «${l[0].nome}».` : `${n} file rinominati in «Titolo - Autore».`, 'Vedi', apriNomi); else if (guaio && guaio.tipo !== 'rete') avviso(spiega(guaio));
   }
   function strisciaNomi() {
-    const n = D.collegato() && !inLettura && mem.get('nomi') == null ? daRinominare().length : 0;
+    const n = D.collegato() && !inLettura && solo !== 'kobo' && mem.get('nomi') == null ? daRinominare().length : 0;
     $('nomi-striscia').hidden = !n; if (n) $('ns-testo').textContent = n === 1 ? 'Un file non si chiama «Titolo - Autore».' : `${n} file non si chiamano «Titolo - Autore».`;
   }
   function apriNomi() {

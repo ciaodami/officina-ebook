@@ -65,7 +65,7 @@ body:has(#f-libri:focus-visible) :is(#b-carica,#lib-aggiungi){outline:3px solid 
 /* libreria */
 #libreria{flex:1;padding:4px max(16px,2.2vw,env(safe-area-inset-right)) calc(40px + env(safe-area-inset-bottom)) max(16px,2.2vw,env(safe-area-inset-left))}
 #lib-barra{display:grid;grid-template-columns:minmax(160px,1fr) auto auto auto auto;gap:10px;align-items:center;position:sticky;top:0;z-index:3;padding-block:8px 10px;background:var(--bg)}
-#lib-barra input{background:var(--pan)}#lib-barra select{width:auto;background:var(--pan)}
+#lib-barra input{background:var(--pan);text-overflow:ellipsis}#lib-barra select{width:auto;background:var(--pan)}
 #lib-solo button{flex:1 0 auto;padding:0 12px;font-size:15px}
 #n-sist{min-width:22px;padding:0 6px;border-radius:11px;background:var(--rosso);color:#fff;font-size:13px;line-height:20px;text-align:center}
 #lib-conta{font-size:14px;color:var(--mute);min-height:21px}#lib-passo{font-size:15px;font-weight:600}
@@ -102,19 +102,26 @@ body:has(#f-libri:focus-visible) :is(#b-carica,#lib-aggiungi){outline:3px solid 
 .autore h3{margin:0;font:400 18px/1.3 var(--lib);overflow-wrap:anywhere;padding-top:7px}.autore h3 b{font-weight:700}
 .autore h3 small{display:block;font:400 13.5px/1.4 var(--ui);color:var(--mute)}
 .autore h3.male b{color:var(--rossot)}
-.voce{display:grid;grid-template-columns:44px minmax(0,1fr);gap:2px 14px;align-items:start;width:100%;min-height:0;padding:8px;border:0;border-radius:8px;background:none;text-align:start;font-weight:400}
+.voce{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:2px 14px;align-items:start;width:100%;min-height:0;padding:8px;border:0;border-radius:8px;background:none;text-align:start;font-weight:400}
 .voce:hover{background:var(--pan)}
-.voce .cop{grid-row:1/9;margin:0;box-shadow:none}.voce .cop>i,.voce .vuota b{display:none}
+.voce>*{grid-column:2}.voce .cop{grid-area:1/1/9/2;margin:0;box-shadow:none}.voce .cop>i,.voce .vuota b{display:none}
 .voce>b{font:700 16px/1.3 var(--lib);overflow-wrap:anywhere}
 .voce>small{font-size:14px;line-height:1.4;color:var(--mute);overflow-wrap:anywhere}
 .voce>em{font-style:normal;font-size:14px;line-height:1.4;font-weight:600;color:var(--rossot)}
 .voce.lavoro .cop{outline-width:2px;outline-offset:2px}
 /* doppioni: le copie una sotto l'altra, ognuna col suo cestino */
 .copia{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 16px;align-items:center}.copia+.copia{border-top:1px solid var(--line)}
-.copia>button:last-child{font-size:15px}
-#dn-lista{list-style:none;padding:0;max-height:44dvh;overflow-y:auto}#dn-lista:empty{display:none}
-#dn-lista label{display:grid;grid-template-columns:22px minmax(0,1fr);gap:2px 10px;padding:10px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere;cursor:pointer}
-#dn-lista small{grid-column:2;font-size:13.5px;line-height:1.35;color:var(--mute)}#dn-lista b{grid-column:2;font-weight:600}#dn-lista input{grid-row:1/3;margin-top:2px}
+.copia>button:last-child,.azioni button{font-size:15px}
+/* sul Kobo: il segno accanto a ogni libro e i comandi nella vista dedicata */
+.voce>.kobo{grid-area:1/3/3/4;justify-self:end;display:flex;align-items:center;gap:5px;padding-top:2px;font-size:14px;line-height:1.35;color:var(--mute);white-space:nowrap}
+.kobo svg{flex:none}.kobo.si{color:var(--ink);font-weight:600}.kobo.prima{color:var(--rossot);font-weight:600}
+.cop>.kobo{position:absolute;right:6px;top:6px;width:26px;height:26px;display:grid;place-items:center;border-radius:50%;background:var(--pan);color:var(--ink);box-shadow:0 1px 4px #0006}.cop>.kobo.prima{color:var(--rossot)}
+.azioni{display:flex;gap:8px;align-items:center}.azioni .piano{margin:0;padding:0 6px}.azioni .piano:hover{color:var(--ink)}
+.autore h3 button{margin-top:8px;font:600 14px/1.2 var(--ui);min-height:38px}
+#kobo-striscia:not([hidden])~#installa{display:none}
+.scelte{list-style:none;padding:0;max-height:44dvh;overflow-y:auto}.scelte:empty{display:none}
+.scelte label{display:grid;grid-template-columns:22px minmax(0,1fr);gap:2px 10px;padding:10px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere;cursor:pointer}
+.scelte small{grid-column:2;font-size:13.5px;line-height:1.35;color:var(--mute)}.scelte b{grid-column:2;font-weight:600}.scelte input{grid-row:1/3;margin-top:2px}
 #scaffale.solo{display:none}
 
 /* schede */
@@ -265,15 +272,15 @@ dialog li button{margin-top:6px}
   #testata{gap:0;padding-inline:14px 8px}
   body[data-vista=banco] h1{display:none}#testata #b-lib{margin-inline-end:auto}
   #lib-barra{grid-template-columns:minmax(0,1fr) auto auto;gap:8px}
-  #lib-cerca{grid-column:1/3}#lib-aggiorna{grid-area:1/3}#lib-solo{grid-column:1/2}#lib-ordine{grid-column:2/4;max-width:150px}
+  #lib-cerca{grid-area:1/1}#lib-ordine{grid-area:1/2;max-width:112px;padding-inline:10px 4px}#lib-aggiorna{grid-area:1/3}#lib-solo{grid-column:1/-1}
   #lib-solo button{padding:0 8px;font-size:14px}
   #lib-aggiungi{position:fixed;z-index:4;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));min-height:52px;padding:0 20px;border-radius:26px;box-shadow:0 6px 18px #0006}
   #libreria{padding-bottom:calc(92px + env(safe-area-inset-bottom))}
   #griglia{grid-template-columns:repeat(auto-fill,minmax(98px,1fr));gap:20px 14px}
   .tess>b{font-size:14px}.tess>small{font-size:13px}
   .autore{grid-template-columns:minmax(0,1fr);padding:10px 0}.autore h3{padding:2px 0 4px}.autore h3 small{display:inline;margin-inline-start:8px}
-  .voce{padding:8px 0}
-  .copia{grid-template-columns:minmax(0,1fr);padding-bottom:12px}.copia>button:last-child{justify-self:start;margin-inline-start:58px}
+  .voce{padding:8px 0;grid-template-columns:44px minmax(0,1fr)}.voce>.kobo{grid-area:auto/2;justify-self:start;padding:0}
+  .copia{grid-template-columns:minmax(0,1fr);padding-bottom:12px}.copia>:last-child{justify-self:start;margin-inline-start:58px}.azioni{flex-wrap:wrap}
   #lib-tipi{flex-wrap:nowrap;overflow-x:auto;margin-inline:-16px;padding-inline:16px;scrollbar-width:none}#lib-tipi button{flex:none}
   body[data-vista=banco] #avviso{bottom:calc(152px + env(safe-area-inset-bottom))}
   #testata button{padding:0 6px}

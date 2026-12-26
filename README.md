@@ -22,6 +22,7 @@ Per l'iPhone: «Google Drive» > «Collega l'iPhone o un altro dispositivo», in
 - **Più autori** si scrivono come li legge il Kobo: «Pinco Pallino, Tizio Caio», e per l'ordine «Pallino, Pinco & Caio, Tizio». Nel libro finiscono in un solo `dc:creator`, il primo: il Kobo non guarda gli altri. I libri con gli autori in campi separati si trovano in «Da sistemare», «Autore», e si correggono salvandoli.
 - **Pagine**: quelle dell'edizione a stampa se il libro le riporta, altrimenti una stima (una pagina ogni 1024 byte compressi di testo, come fa Adobe). Per i PDF sono quelle vere.
 - **Da sistemare** conta i libri per tipo di problema: titolo, autore, doppioni, copertina, genere, editore, data, lingua, descrizione, nome del file. Aprendo un libro da un filtro si arriva al campo da riempire. Il filtro «Doppioni» mette vicine le copie dello stesso libro e permette di spostarle nel cestino di Drive (mai di eliminarle per sempre), con «Annulla». Lo stesso comando è in Controllo per ogni libro.
+- **Sul Kobo**: Google Drive non sa quali libri il lettore ha già scaricato (la data «ultima visualizzazione» non cambia). Il segno si mette in due modi. Con «Ho sincronizzato», da qualunque dispositivo, si confermano i libri arrivati. Con «Leggi dal Kobo», dal computer e col cavo, l'app legge il registro del lettore (`.kobo/KoboReader.sqlite`, mai modificato) e sa quali libri ci sono davvero e a che punto è la lettura. Un libro corretto dopo la sincronizzazione risulta «Da riscaricare». Da qui i libri già sul Kobo si spostano nel cestino, uno per uno o insieme. I segni stanno su Drive, nelle proprietà private del file (`kobo`, `letto`), e valgono su tutti i dispositivi.
 - **Nomi dei file** («Google Drive» > «Nomi dei file»): i file prendono il nome «Titolo - Autore». La prima volta l'app mostra l'elenco e chiede conferma, poi continua da sola a ogni aggiornamento e salvataggio. Restano fuori i libri con titolo o autore da correggere e quelli a cui il nome è stato dato a mano. «Rimetti i nomi di prima» annulla.
 
 ## Sicurezza
@@ -37,6 +38,7 @@ Per l'iPhone: «Google Drive» > «Collega l'iPhone o un altro dispositivo», in
 | `index.html`, `stile.css` | pagina e aspetto |
 | `libreria.js` | libreria, collegamento, salvataggio, versioni precedenti |
 | `regole.js` | nome dei file, dati mancanti, doppioni |
+| `kobo.js` | registro del Kobo: lettore SQLite minimo e abbinamento con i file |
 | `app.js` | banco di lavoro: dettagli, copertina, anteprima, controllo |
 | `motore.js` | lettura e scrittura di EPUB e PDF |
 | `drive.js` | Google Drive |
