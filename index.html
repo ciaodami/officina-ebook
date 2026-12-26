@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Officina ebook</title>
+<meta name="claude:search" content="Officina per sistemare EPUB e PDF prima di metterli su un e-reader Kobo. Si caricano i libri, si correggono titolo, autore, serie e altri dettagli, si cambia o si crea la copertina, si sfogliano le pagine in un lettore e-ink simulato e si invia il file a Google Drive. Grigio e-ink, bianco e una fascia rossa. Simile a un editor di metadati come Calibre o Sigil.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,700;1,7..72,400&display=swap">
+<link rel="stylesheet" href="stile.css">
+</head>
+<body>
+<claude-header id="testata">
+  <h1>Officina ebook</h1>
+  <button type="button" id="b-drive"><span id="drive-stato">Google Drive</span></button>
+  <button type="button" id="b-tutti" hidden>Invia tutti</button>
+</claude-header>
+
+<nav id="scaffale" aria-label="Libri caricati">
+  <label id="b-carica" for="f-libri"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 4v16M4 12h16" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg><span>Aggiungi EPUB o PDF<small>oppure trascinali qui</small></span></label>
+  <input type="file" id="f-libri" multiple accept=".epub,.pdf,application/epub+zip,application/pdf" class="nasc">
+  <div id="libri"></div>
+</nav>
+
+<div id="schede" role="tablist" aria-label="Sezioni">
+  <button type="button" role="tab" data-t="anteprima" id="t-anteprima">Anteprima</button>
+  <button type="button" role="tab" data-t="dettagli" id="t-dettagli">Dettagli</button>
+  <button type="button" role="tab" data-t="copertina" id="t-copertina">Copertina</button>
+  <button type="button" role="tab" data-t="controllo" id="t-controllo">Controllo <b id="n-avvisi" hidden></b></button>
+</div>
+
+<main id="banco">
+  <section id="lettore" aria-label="Anteprima sul Kobo">
+    <div class="riga su">
+      <div class="seg" role="group" aria-label="Cosa mostrare">
+        <button type="button" id="v-lib" aria-pressed="true">In libreria</button>
+        <button type="button" id="v-pag" aria-pressed="false">Pagine</button>
+      </div>
+      <button type="button" id="b-zoom" class="tondo" aria-pressed="false" aria-label="Ingrandisci" title="Ingrandisci"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path class="z0" d="M14 4h6v6M20 4l-7 7M10 20H4v-6M4 20l7-7"/><path class="z1" d="M20 10h-6V4M14 10l7-7M4 14h6v6M10 14l-7 7"/></svg></button>
+      <select id="modello" aria-label="Modello di Kobo">
+        <option value="libra">Libra Colour 7″</option>
+        <option value="sage">Forma / Sage 8″</option>
+        <option value="elipsa">Elipsa 10,3″</option>
+        <option value="clara">Clara 6″</option>
+      </select>
+    </div>
+    <div id="palco" tabindex="0" aria-label="Lettore: usa le frecce per sfogliare">
+      <div id="misura"><div id="kobo">
+        <div id="schermo"><div id="pag"></div><div id="lib"></div><p id="attesa" hidden>Impagino…</p></div>
+        <div id="tasti"><button type="button" id="k-av" aria-label="Pagina avanti"></button><button type="button" id="k-in" aria-label="Pagina indietro"></button></div>
+      </div></div>
+    </div>
+    <div id="sfoglia">
+      <div class="riga">
+        <button type="button" id="p-in" class="tondo" aria-label="Pagina indietro"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        <select id="capitolo" aria-label="Capitolo"></select>
+        <button type="button" id="p-av" class="tondo" aria-label="Pagina avanti"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      </div>
+      <div class="riga">
+        <span id="dove" aria-live="polite"></span>
+        <span id="corpo"><button type="button" id="c-meno" aria-label="Carattere più piccolo">A−</button><button type="button" id="c-piu" aria-label="Carattere più grande">A+</button></span>
+        <label class="sp"><input type="checkbox" id="bn"> Bianco e nero</label>
+      </div>
+    </div>
+  </section>
+
+  <section id="editor">
+    <form id="p-dettagli" class="pan" role="tabpanel" aria-labelledby="t-dettagli" autocomplete="off">
+      <div class="riga veloci">
+        <button type="button" id="q-nome">Leggi dal nome del file</button>
+        <button type="button" id="q-scambia">Scambia titolo e autore</button>
+        <button type="button" id="q-maiusc">Sistema maiuscole</button>
+      </div>
+      <p id="blocco" class="nota" hidden></p>
+      <div class="c" data-k="title"><label for="m-title">Titolo</label><input id="m-title" class="grande"></div>
+      <div class="c" data-k="author"><label for="m-author">Autore <i>più autori: separali con ;</i></label><input id="m-author"></div>
+      <div class="c epub" data-k="sort"><label for="m-sort">Ordina autore come <i>Cognome, Nome</i></label><input id="m-sort"></div>
+      <div class="due epub">
+        <div class="c" data-k="series"><label for="m-series">Serie</label><input id="m-series"></div>
+        <div class="c" data-k="num"><label for="m-num">Volume n.</label><input id="m-num" inputmode="decimal"></div>
+      </div>
+      <label class="sp epub" id="r-serie"><input type="checkbox" id="o-serie"> <span>Scrivi la serie anche nel titolo <i>utile se il Kobo non la mostra per i libri caricati a mano</i></span></label>
+      <div class="due">
+        <div class="c" data-k="lang"><label for="m-lang">Lingua</label><select id="m-lang"></select></div>
+        <div class="c" data-k="date"><label for="m-date">Pubblicato <i>anno o AAAA-MM-GG</i></label><input id="m-date" inputmode="numeric"></div>
+      </div>
+      <div class="due">
+        <div class="c" data-k="publisher"><label for="m-publisher">Editore</label><input id="m-publisher"></div>
+        <div class="c epub" data-k="isbn"><label for="m-isbn">ISBN</label><input id="m-isbn" inputmode="numeric"></div>
+      </div>
+      <div class="c" data-k="tags"><label for="m-tags">Generi <i>separati da ;</i></label><input id="m-tags"></div>
+      <div class="c" data-k="desc"><label for="m-desc">Descrizione</label><textarea id="m-desc" rows="5"></textarea></div>
+    </form>
+
+    <div id="p-copertina" class="pan" role="tabpanel" aria-labelledby="t-copertina">
+      <p id="blocco2" class="nota" hidden></p>
+      <div class="riga veloci">
+        <label class="btn" for="f-img">Carica immagine</label><input type="file" id="f-img" accept="image/*" class="nasc">
+        <a class="btn" id="a-cerca" target="_blank" rel="noopener">Cerca su Google Immagini</a>
+        <button type="button" id="c-orig">Torna all’originale</button>
+      </div>
+      <p class="nota">Trovata un’immagine online? Copiala e incollala qui con <kbd>Ctrl</kbd> + <kbd>V</kbd>.</p>
+
+      <h2 id="h-interne">Immagini nel libro</h2>
+      <div id="interne"></div>
+      <div id="altra" class="riga" hidden><label for="n-pag">Usa la pagina n.</label><input id="n-pag" type="number" min="1" value="1"><button type="button" id="b-npag">Usa</button></div>
+
+      <h2>Crea una copertina</h2>
+      <div id="stili"></div>
+      <div id="colori" role="group" aria-label="Colore"></div>
+
+      <h2>Adatta allo schermo</h2>
+      <div class="seg" id="adatta" role="group" aria-label="Adattamento">
+        <button type="button" data-v="intera">Com’è</button><button type="button" data-v="riempi">Riempi 3:4</button><button type="button" data-v="bordi">Aggiungi bordi</button>
+      </div>
+      <label id="r-pos" hidden>Inquadratura <input type="range" id="pos" min="0" max="100" value="50"></label>
+      <fieldset id="r-pdf" hidden><legend>Nel PDF la copertina è la prima pagina</legend>
+        <label class="sp"><input type="radio" name="pdfcop" value="inserisci" id="pc-i"> Aggiungila prima di pagina 1</label>
+        <label class="sp"><input type="radio" name="pdfcop" value="sostituisci" id="pc-s"> Sostituisci pagina 1</label>
+      </fieldset>
+    </div>
+
+    <div id="p-controllo" class="pan" role="tabpanel" aria-labelledby="t-controllo">
+      <ul id="esiti"></ul>
+      <div id="opzioni" class="epub">
+        <h2>Correzioni automatiche</h2>
+        <label class="sp"><input type="checkbox" id="o-ripara"> <span>Ripara i capitoli con errori <i>il testo non cambia, si corregge solo il codice</i></span></label>
+        <label class="sp"><input type="checkbox" id="o-leggere"> <span>Riduci le immagini alla risoluzione del Kobo <i>file più leggero, stessa resa sullo schermo</i></span></label>
+      </div>
+      <p><button type="button" id="b-togli">Togli questo libro dal banco</button></p>
+      <p class="nota">I libri restano in questo browser finché non premi «Invia».</p>
+    </div>
+  </section>
+</main>
+
+<footer id="barra">
+  <div id="nome"><label for="nomefile">Nome del file</label><span><input id="nomefile" spellcheck="false"><b id="est">.epub</b></span></div>
+  <p id="esito" role="status"></p>
+  <button type="button" id="b-scarica">Scarica</button>
+  <button type="button" id="b-invia">Invia a Google Drive</button>
+</footer>
+
+<p id="avviso" role="status" hidden><span></span><button type="button" hidden></button></p>
+<div id="rilascia" hidden><p>Lascia qui i libri</p></div>
+
+<dialog id="d-drive" aria-labelledby="dd-t">
+  <h2 id="dd-t">Cartella di Google Drive</h2>
+  <p id="dd-stato"></p>
+  <div id="dd-lista"></div>
+  <p class="riga"><button type="button" id="dd-cerca" class="forte">Trova la cartella del Kobo</button><button type="button" id="dd-radice">Usa «Il mio Drive»</button></p>
+  <form id="dd-altra" class="riga"><label for="dd-nome">Altra cartella</label><input id="dd-nome"><button>Cerca</button></form>
+  <details id="dd-guida"><summary>Come collegare il Kobo a Google Drive (una volta sola)</summary>
+    <ol>
+      <li>Sul Kobo, con il Wi‑Fi attivo: Home, poi Altro, poi Il mio Google Drive, poi Inizia. Compare un codice.</li>
+      <li>Apri <a href="https://www.kobo.com/googledrive" target="_blank" rel="noopener">kobo.com/googledrive</a>, scrivi il codice e accetta. Usa lo stesso account Google collegato a Claude.</li>
+      <li>Il Kobo crea su Drive la cartella «Rakuten Kobo». Torna qui e premi «Trova la cartella del Kobo».</li>
+      <li>Dopo ogni invio, sul Kobo premi Sincronizza, poi apri Il mio Google Drive e tocca il libro.</li>
+    </ol>
+    <p class="nota">Secondo la guida Kobo funziona su Forma, Sage, Elipsa, Elipsa 2E e Libra Colour con firmware 4.37 o successivo. Con gli altri modelli usa «Scarica» e copia il file via USB.</p>
+  </details>
+  <p class="riga fine"><button type="button" id="dd-chiudi">Chiudi</button></p>
+</dialog>
+<dialog id="d-chiedi" aria-labelledby="dc-t"><h2 id="dc-t"></h2><p id="dc-p"></p><p class="riga fine" id="dc-b"></p></dialog>
+
+<script src="motore.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
