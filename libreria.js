@@ -126,7 +126,9 @@
     try {
       if (ePdf(f)) {
         const js = await M.lib('pdfjs'), base = { isEvalSupported: false }; let rotto, tardi = false, guaio = new Promise((_, no) => { rotto = no; });
-        if (!grande(f)) base.data = new Uint8Array(await (await D.scarica(f)).arrayBuffer());
+        /* Se Google tarda già sul primo pezzo tarderà su tutti: in quel caso il PDF intero arriva molto prima. */
+        const intero = !grande(f) || f.size < 1.5e8 && await Promise.race([D.pezzo(f, 0, 1023).then(() => false, () => false), new Promise(ok => setTimeout(ok, 4000, true))]);
+        if (intero) base.data = new Uint8Array(await (await D.scarica(f)).arrayBuffer());
         else { const t = new js.PDFDataRangeTransport(f.size, null); t.requestDataRange = (a, z) => D.pezzo(f, a, z - 1).then(u => t.onDataRange(a, u.slice()), rotto); Object.assign(base, { range: t, disableAutoFetch: true, disableStream: true, rangeChunkSize: f.size > 2e7 ? 1048576 : 131072 }); }
         const c = js.getDocument(base);
         try {
@@ -160,7 +162,7 @@
     }));
     if (g === giro) { inLettura = false; disegna(); rifoto(); await dopo(); }
   }
-  /* Su certi PDF Google impiega più di dieci secondi a ogni richiesta: si leggono per conto loro, senza fermare gli altri libri. */
+  /* Su certi PDF Google impiega più di dieci secondi a rispondere: si leggono per conto loro, senza fermare gli altri libri. */
   const persi = new Set();
   async function grandi() {
     if (inGrandi) return; inGrandi = true;
