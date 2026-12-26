@@ -166,6 +166,7 @@
     if (inGrandi) return; inGrandi = true;
     try {
       for (let f; (f = file.find(f => grande(f) && !fresca(f) && !persi.has(f.id + f.ver)));) {
+        traPoco();
         try { const s = await leggi(f); if (file.some(x => x.id === f.id && x.ver === f.ver)) { schede.set(f.id, s); DB.indice.metti(s); traPoco(); } else persi.add(f.id + f.ver); }
         catch (e) { if (e.tipo !== 'assente') return; persi.add(f.id + f.ver); }
       }
