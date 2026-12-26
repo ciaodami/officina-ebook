@@ -524,7 +524,7 @@
     return out;
   }
   const CART = "mimeType = 'application/vnd.google-apps.folder'";
-  function usa(c) { D.cartella = c; mem.set('cartella', c); statoDrive(); $('dd-lista').replaceChildren(); $('dd-stato').textContent = `I libri andranno in «${c.nome}».` + (c.id === 'root' ? ' Il Kobo però legge solo «Rakuten Kobo»: dovrai spostarli lì.' : ''); if (D.dopo) { const f = D.dopo; D.dopo = null; $('d-drive').close(); f(); } }
+  function usa(c) { D.cartella = c; mem.set('cartella', c); statoDrive(); $('dd-lista').replaceChildren(); $('dd-stato').textContent = `I libri andranno in «${c.nome}».` + (c.mano ? ' Claude non ha il permesso di scriverci: «Invia» scarica il libro e ti dà il link alla cartella, dove lo trascini.' : c.id === 'root' ? ' Il Kobo però legge solo «Rakuten Kobo»: dovrai spostarli lì.' : ''); if (D.dopo) { const f = D.dopo; D.dopo = null; $('d-drive').close(); f(); } }
   const scegliCartella = l => $('dd-lista').replaceChildren(...l.map(f => el('button', { type: 'button', onclick: () => usa({ id: f.id, nome: f.title, url: f.viewUrl }) }, el('span', { textContent: f.title }), el('i', { textContent: 'creata il ' + new Date(f.createdTime).toLocaleDateString('it-IT') }))));
   async function cerca(nome, esatto) {
     const s = $('dd-stato'), bt = $('d-drive').querySelectorAll('button'); s.textContent = 'Cerco su Google Drive…'; bt.forEach(b => b.disabled = true); $('dd-lista').replaceChildren();
@@ -545,7 +545,8 @@
   }
   $('b-drive').onclick = () => apriDrive();
   $('dd-cerca').onclick = () => cerca('Rakuten Kobo', true);
-  $('dd-altra').onsubmit = e => { e.preventDefault(); const n = $('dd-nome').value.trim(); if (n) cerca(n); };
+  $('dd-altra').onsubmit = e => { e.preventDefault(); const n = $('dd-nome').value.trim(); if (!n) return; const id = (n.match(/drive\.google\.com\/\S*folders\/([\w-]{10,})/) || [])[1];
+    if (id) { $('dd-nome').value = ''; usa({ id, nome: 'Cartella del Kobo', url: 'https://drive.google.com/drive/folders/' + id, mano: true }); } else cerca(n); };
   $('dd-radice').onclick = () => usa({ id: 'root', nome: 'Il mio Drive', url: 'https://drive.google.com/drive/my-drive' });
   $('dd-chiudi').onclick = () => { D.dopo = null; $('d-drive').close(); };
 
@@ -562,6 +563,7 @@
   async function invia(b) {
     const di = t => { $('esito').textContent = t; };
     di('Preparo il file…'); const f = await prodotto(b), nome = nomeFile(b), c = D.cartella, tipo = b.kind === 'pdf' ? 'application/pdf' : 'application/epub+zip';
+    if (c.mano) return aMano(b, f, 'Claude non può scrivere da solo in questa cartella.');
     if (f.size > LIMITE) return aMano(b, f, `«${nome}» pesa ${peso(f.size)} e l’invio diretto arriva a 22 MB.`);
     if (!D.file && f.size > 740000) return aMano(b, f, 'In questa vista l’invio diretto accetta solo file molto piccoli.');
     const cercaFile = () => trova(`parentId = ${q(c.id)} and title = ${q(nome)}`, 5);
