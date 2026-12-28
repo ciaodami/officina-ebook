@@ -6,7 +6,7 @@ const Regole = (() => {
   const piano = s => (s || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
   const chiaro = s => piano(s).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
   const urlato = s => /\p{L}.*\p{L}.*\p{L}.*\p{L}/u.test(s) && /\s/.test(s) && s === s.toUpperCase();
-  const EST = /(\.kepub)?\.(epub|pdf)$/i, senzaEst = n => n.replace(EST, '');
+  const EST = /(\.kepub)?\.(epub|pdf|cbr|cbz)$/i, senzaEst = n => n.replace(EST, '');
   const EDIZIONE = /\s*[([](?:\p{L}+ edition|edizione \p{L}+|édition \p{L}+)[)\]]\s*$/iu;
   const IGNOTO = /^(unknown( author)?|sconosciuto|autore sconosciuto|anonymous|user|admin|utente|author|n\/?a)$/i;
   const CODA = /^(jr|sr|ii|iii|iv|ph\.?\s?d|m\.?d)\.?$/i;
@@ -45,19 +45,59 @@ const Regole = (() => {
   /* Nel nome del file entrano gli autori che ci stanno per intero. */
   const firmaBreve = (a, ordine) => firma(a, ordine).split(', ').reduce((r, n) => !r ? n : r.length + n.length < 98 ? r + ', ' + n : r, '');
   const nomeDa = (titolo, autore, ordine) => [corto(sicuro((titolo || '').replace(EDIZIONE, '')), 120), corto(sicuro(firmaBreve(autore, ordine)), 100)].filter(Boolean).join(' - ');
+
+  /* ---------- fumetti ---------- */
+  /* Di un fumetto il Kobo mostra il nome del file: è lì che stanno serie, numero e titolo, «Tex 012 - Il titolo». */
+  const eFumetto = f => /\.cb[rz7t]$/i.test(f.name ?? f) || /x-cb[rz]|comicbook/.test(f.mimeType || '');
+  const RUMORE = /^(?:digital\w*|c2c|scan\w*|webrip|web|hd|hq|lq|ita|eng|italian[oa]?|cb[rz]|pdf|ebook|repack|fixed|z-?lib.*|\d+\s?p(?:x|p|ag\w*)?\.?|(?:\d+ )?(?:of|di) \d+)$/i;
+  const DATA = /^[^\d()]{0,12}((?:19|20)\d\d)(?:[-/. ]\d{1,4}){0,2}$/;
+  const ripulito = s => pulisci(s.replace(/\s[–—]\s/g, ' - ')).replace(/^[\s,:-]+|[\s,:-]+$/g, '');
+  /* Punti e trattini bassi al posto degli spazi: «L.Isola.Del.Tesoro» torna «L'Isola Del Tesoro». */
+  const spaziato = t => {
+    t = t.replace(/_+/g, ' ');
+    if ((t.match(/[^\s.]\.(?=[^\s.])/g) || []).length > 1 && !/\p{L}\.\p{L}\.(?:\s|$)/u.test(t)) t = t.replace(/(^|[\s.])([LD]|Un|Dell|Nell|All|Sull|Dall|Quell)\.(?=[AEIOUHÈÉ]\p{L})/giu, "$1$2'").replace(/\.(?=\S)/g, ' ');
+    return pulisci(t);
+  };
+  const NUMERO = /^(.*?)(?:^|[\s,#-]+)(?:(?:n(?:r|um(?:ero)?)?|v(?:ol(?:ume)?)?|t(?:omo|ome)?|cap(?:itolo)?|c(?:h(?:apter)?)?|albo|issue)?[.°º]?\s*#?\s*)(\d{1,4}(?:[.,]\d{1,2})?(?:-\d{1,4})?(?:bis|ter|[a-c])?)(?:\s*(?:\s[-–—]|[:,])\s*(\S.*)|\s*)$/iu;
+  /* cartella: quella dentro l'archivio, che spesso porta il nome della serie quando il file dice solo «001 - Titolo». */
+  function leggiFumetto(nome, cartella) {
+    const intero = spaziato(senzaEst(nome).replace(/\.cb[7t]$/i, '')); let anno = '', coda = false;
+    let t = intero.replace(/[[{]([^\]}]*)[\]}]/g, (_, x) => { anno ||= DATA.exec(x.trim())?.[1] || ''; return ' '; });
+    /* Dopo l'anno, tra parentesi c'è solo chi ha fatto la scansione. */
+    t = t.replace(/\(([^()]*)\)/g, (tutto, x) => { const a = DATA.exec(x.trim()); if (a) { anno ||= a[1]; coda = true; return ' '; } return coda || RUMORE.test(x.trim()) ? ' ' : tutto; });
+    t = ripulito(t.replace(/\s(?:c2c|webrip|cb[rz])(?:\s.*)?$/i, '')) || intero;
+    const m = NUMERO.exec(t), r = m && (m[1].trim() || m[3]) ? { series: ripulito(m[1]), num: m[2].replace(',', '.'), title: ripulito(m[3] || '') } : { series: '', num: '', title: t };
+    if (!r.series && r.num && cartella) r.series = serieDa(cartella, r.title);
+    return { ...r, date: anno };
+  }
+  function serieDa(cartella, titolo) {
+    const p = leggiFumetto(cartella), t = chiaro(titolo).split(' '), parole = (p.series ? p.series : p.title).split(' '), k = parole.flatMap((w, i) => chiaro(w).split(' ').filter(Boolean).map(c => [c, i])); if (p.series) return p.series;
+    if (t.length < 2) return '';
+    for (let i = 1; i + t.length <= k.length; i++) if (t.every((w, j) => k[i + j][0] === w)) return ripulito(parole.slice(0, k[i][1]).join(' ').replace(/[\s#-]*\d+$/, ''));
+    return '';
+  }
+  const nomeFumetto = ({ series, num, title }) => { const s = [series, num].map(pulisci).filter(Boolean).join(' '); return corto(sicuro([s, pulisci(title)].filter(Boolean).join(' - ')), 170); };
+  /* I numeri della stessa serie con le stesse cifre, se no sul Kobo il 10 viene prima del 2. l: { series, num }. */
+  const chiaveSerie = s => chiaro(s);
+  function cifre(l) { const r = new Map(); for (const { series, num } of l) { const n = /^\d+/.exec(num || '')?.[0].length; if (n) r.set(chiaveSerie(series), Math.max(n, r.get(chiaveSerie(series)) || 0)); } return m => m.num ? { ...m, num: m.num.replace(/^\d+/, x => x.padStart(r.get(chiaveSerie(m.series)) || 0, '0')) } : m; }
+  /* Un nome così si può ripulire da solo: ha trattini bassi, punti al posto degli spazi o la firma di chi ha fatto la scansione. */
+  const nomeSporco = n => { const t = senzaEst(n), p = leggiFumetto(n); return (/[_[\]{}]|z-?lib|\(\d{4}\)|c2c/i.test(t) || spaziato(t) !== pulisci(t)) && !!nomeFumetto(p) && !uguali(nomeFumetto(p), t); };
+  const chiaveFumetto = n => { const p = leggiFumetto(n); return [chiaro(p.series), p.num ? parseFloat(p.num) + p.num.replace(/^[\d.]+/, '') : '', chiaro(p.title)].join('|'); };
+
   const forma = n => n.normalize('NFC').toLowerCase().replace(/[’‘`]/g, "'").replace(/\s+/g, ' ');
   const uguali = (a, b) => forma(a) === forma(b);
   const affidabile = (f, s) => !!s && !s.guasto && !!pulisci(s.autore) && !IGNOTO.test(pulisci(s.autore)) && !titoloRotto(s.titolo, s.autore, f.name);
-  const estDi = f => f.name.match(EST)?.[0] || (/pdf/.test(f.mimeType) ? '.pdf' : '.epub');
+  const estDi = f => f.name.match(EST)?.[0] || (/pdf/.test(f.mimeType) ? '.pdf' : /cbr|rar/.test(f.mimeType) ? '.cbr' : eFumetto(f) ? '.cbz' : '.epub');
 
   /* Il nome giusto di ogni file. Due libri uguali non possono avere lo stesso nome: dal secondo in poi c'è « (2)».
      Restano fuori quelli senza dati affidabili e quelli a cui il nome l'hai dato tu. */
   function nomi(file, scheda) {
     const r = new Map(), gruppi = new Map(), presi = new Set(), posto = f => (f.parents?.[0] || '') + '\n';
     for (const f of file) {
-      const s = scheda(f);
-      if (f.appProperties?.nome === 'mio' || f.capabilities?.canEdit === false || !affidabile(f, s)) { presi.add(posto(f) + forma(f.name)); continue; }
-      const base = nomeDa(s.titolo, s.autore, s.ordine), e = estDi(f), k = posto(f) + forma(base + e);
+      const fum = eFumetto(f), s = fum ? null : scheda(f);
+      /* Il nome di un fumetto si tocca solo per ripulirlo. */
+      if (f.appProperties?.nome === 'mio' || f.capabilities?.canEdit === false || (fum ? !nomeSporco(f.name) : !affidabile(f, s))) { presi.add(posto(f) + forma(f.name)); continue; }
+      const base = fum ? nomeFumetto(leggiFumetto(f.name)) : nomeDa(s.titolo, s.autore, s.ordine), e = estDi(f), k = posto(f) + forma(base + e);
       if (!gruppi.has(k)) gruppi.set(k, { base, l: [] }); gruppi.get(k).l.push({ f, e });
     }
     for (const { base, l } of gruppi.values()) {
@@ -76,12 +116,14 @@ const Regole = (() => {
   /* Se tra i generi c'è l'autore, sono parole chiave messe dall'editore: non dicono che libro è. */
   const genereStorto = (g, a) => { const n = new Set(autori(a).flatMap(x => chiaro(x).split(' '))); return elenco(g).some(x => chiaro(x).split(' ').every(p => p.length > 2 && n.has(p))); };
   const libro = s => s?.titolo && !s.guasto ? chiaro(s.titolo.replace(EDIZIONE, '')) + '|' + chiaveAutore(s.autore, s.ordine) : '';
+  /* La stessa opera ha la stessa chiave, anche in due file diversi. */
+  const opera = (f, s) => eFumetto(f) ? 'f|' + chiaveFumetto(f.name) : libro(s);
   /* Quello che si vede solo guardando tutta la libreria insieme. */
   function insieme(file, scheda) {
     const libri = new Map(), scritti = new Map();
     for (const f of file) {
-      const s = scheda(f); if (!s) continue; const k = libro(s); if (k) libri.set(k, (libri.get(k) || 0) + 1);
-      const a = autori(s.autore, s.ordine)[0]; if (a) { const c = chiaveAutore(s.autore, s.ordine); if (!scritti.has(c)) scritti.set(c, new Map()); const m = scritti.get(c); m.set(a, (m.get(a) || 0) + 1); }
+      const s = scheda(f), fum = eFumetto(f); if (!s && !fum) continue; const k = opera(f, s); if (k) libri.set(k, (libri.get(k) || 0) + 1);
+      const a = !fum && autori(s.autore, s.ordine)[0]; if (a) { const c = chiaveAutore(s.autore, s.ordine); if (!scritti.has(c)) scritti.set(c, new Map()); const m = scritti.get(c); m.set(a, (m.get(a) || 0) + 1); }
     }
     return { libri, autori: scritti };
   }
@@ -89,6 +131,7 @@ const Regole = (() => {
   function problemi(f, s, tutto, nome) {
     const p = [], di = (k, t, poco) => p.push({ k, t, poco });
     if (s?.guasto) di('guasto', s.guasto);
+    else if (eFumetto(f)) { if (tutto?.libri.get(opera(f)) > 1) di('doppione', 'Forse è un doppione'); }
     else if (s) {
       if (titoloRotto(s.titolo, s.autore, f.name)) di('titolo', 'Titolo da sistemare'); else if (EDIZIONE.test(s.titolo) || urlato(s.titolo)) di('titolo', 'Titolo da ripulire');
       if (!s.autore || IGNOTO.test(s.autore)) di('autore', 'Senza autore'); else if (autoreStorto(s.autore, s.ordine)) di('autore', 'Autore da sistemare'); else if (s.riunire) di('autore', s.riunire); else if (!/pdf$/i.test(f.mimeType || f.name) && !ordineGiusto(s.autore, s.ordine)) di('autore', 'Ordine degli autori da sistemare'); else if (tutto?.autori.get(chiaveAutore(s.autore, s.ordine))?.size > 1) di('autore', 'Autore scritto in più modi');
@@ -102,5 +145,5 @@ const Regole = (() => {
   }
   /* Cambia quando la scheda di un libro contiene cose nuove: quelle vecchie si rileggono da sole. */
   const VERSIONE = 4;
-  return { TIPI, VERSIONE, libro, elenco, piano, chiaro, senzaEst, sicuro, nomeDa, autori, dritto, firma, autoreStorto, ordineGiusto, primo, chiaveAutore, anno, trama, nomi, insieme, problemi, uguali };
+  return { TIPI, VERSIONE, EST, estDi, eFumetto, leggiFumetto, nomeFumetto, cifre, chiaveSerie, chiaveFumetto, opera, libro, elenco, piano, chiaro, senzaEst, sicuro, nomeDa, autori, dritto, firma, autoreStorto, ordineGiusto, primo, chiaveAutore, anno, trama, nomi, insieme, problemi, uguali };
 })();

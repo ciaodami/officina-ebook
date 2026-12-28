@@ -90,7 +90,7 @@ const Drive = (() => {
   /* ---------- lettura ---------- */
   const q = s => "'" + String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'") + "'";
   const versione = f => f.md5Checksum || f.headRevisionId || f.modifiedTime;
-  const eLibro = f => /\.(epub|pdf)$/i.test(f.name) || /^application\/(epub\+zip|pdf)$/.test(f.mimeType);
+  const eLibro = f => /\.(epub|pdf|cbr|cbz)$/i.test(f.name) || /^application\/(epub\+zip|pdf|x-cb[rz]|vnd\.comicbook.*)$/.test(f.mimeType);
   async function cerca(query) {
     const out = []; let t = '';
     do {
@@ -138,38 +138,16 @@ const Drive = (() => {
     return r.status === 206 ? u : u.subarray(da, a + 1);
   }
 
-  /* Apre un archivio zip a distanza leggendo solo l'indice e i file richiesti.
-     Restituisce un oggetto con la stessa forma di JSZip, quanto basta al Motore. */
-  async function archivio(f) {
-    if (!self.DecompressionStream) return (await Motore.lib('zip')).loadAsync(await scarica(f));
-    const coda = await pezzo(f, Math.max(0, f.size - 66000), f.size - 1), v = new DataView(coda.buffer, coda.byteOffset, coda.length), da = f.size - coda.length;
-    let e = coda.length - 22; while (e >= 0 && v.getUint32(e, true) !== 0x06054b50) e--;
-    if (e < 0) throw new Motore.Problema('Il file è danneggiato o non è un vero EPUB: non riesco ad aprirlo.');
-    const lungo = v.getUint32(e + 12, true), inizio = v.getUint32(e + 16, true);
-    if (inizio === 0xffffffff) return (await Motore.lib('zip')).loadAsync(await scarica(f));
-    const ind = inizio >= da ? coda.subarray(inizio - da, inizio - da + lungo) : await pezzo(f, inizio, inizio + lungo - 1), w = new DataView(ind.buffer, ind.byteOffset, ind.length), files = {};
-    for (let i = 0; i + 46 <= ind.length && w.getUint32(i, true) === 0x02014b50;) {
-      const n = w.getUint16(i + 28, true), x = w.getUint16(i + 30, true), c = w.getUint16(i + 32, true), nome = new TextDecoder().decode(ind.subarray(i + 46, i + 46 + n));
-      const voce = { metodo: w.getUint16(i + 10, true), dentro: w.getUint32(i + 20, true), interi: w.getUint32(i + 24, true), da: w.getUint32(i + 42, true), n };
-      files[nome] = { dir: nome.endsWith('/'), compressi: voce.dentro, interi: voce.interi, async: () => estrai(voce) };
-      i += 46 + n + x + c;
-    }
-    async function estrai(z) {
-      /* L'intestazione locale può avere campi extra di lunghezza diversa: si prende un margine e, se non basta, si rilegge. */
-      let u = await pezzo(f, z.da, z.da + 30 + z.n + 256 + z.dentro); const d = new DataView(u.buffer, u.byteOffset, u.length), i = 30 + d.getUint16(26, true) + d.getUint16(28, true);
-      if (i + z.dentro > u.length) u = await pezzo(f, z.da, z.da + i + z.dentro);
-      const dati = u.subarray(i, i + z.dentro);
-      if (!z.metodo) return dati;
-      return new Uint8Array(await new Response(new Blob([dati]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
-    }
-    return { files };
-  }
+  /* Un EPUB aperto a distanza: si scaricano solo l'indice e i file richiesti. */
+  const archivio = f => Motore.zipDa((da, a) => pezzo(f, da, a), f.size, () => scarica(f));
 
   /* ---------- scrittura ---------- */
-  const tipoDi = nome => /\.pdf$/i.test(nome) ? 'application/pdf' : 'application/epub+zip';
-  function spedisci(url, blob, avanza) {
+  const TIPI = { pdf: 'application/pdf', cbr: 'application/x-cbr', cbz: 'application/x-cbz' }, tipoDi = nome => TIPI[nome.split('.').pop().toLowerCase()] || 'application/epub+zip';
+  const FERMO = () => new Errore('fermo', 'Invio fermato.');
+  function spedisci(url, blob, avanza, stop) {
     return new Promise((ok, no) => {
-      const x = new XMLHttpRequest(); x.open('PUT', url);
+      if (stop?.aborted) return no(FERMO());
+      const x = new XMLHttpRequest(); x.open('PUT', url); stop?.addEventListener('abort', () => { no(FERMO()); x.abort(); });
       x.upload.onprogress = e => e.lengthComputable && avanza?.(e.loaded / e.total);
       x.onload = () => { if (x.status === 200 || x.status === 201) { try { ok(JSON.parse(x.responseText)); } catch { no(new Errore('incerto', '')); } } else no(x.status >= 500 ? new Errore('incerto', '') : traduci(new Response(x.responseText, { status: x.status })).then(no)); };
       x.onerror = x.onabort = x.ontimeout = () => no(new Errore('incerto', ''));
@@ -178,15 +156,18 @@ const Drive = (() => {
   }
   /* Con id sostituisce il contenuto del file esistente, senza id ne crea uno nuovo in `cartella`.
      A fine invio confronta l'impronta: il libro è salvo solo se su Drive c'è esattamente quello spedito. */
-  async function invia(blob, { id, nome, cartella, mio }, avanza) {
-    const h = await sha(blob), base = C.carica + '/files' + (id ? '/' + encodeURIComponent(id) : '') + '?uploadType=resumable&fields=' + encodeURIComponent(CAMPI);
-    const arrivato = async () => { const l = id ? [await file(id)] : await cerca(`${q(cartella)} in parents and name = ${q(nome)} and trashed = false`); return l.find(f => f.sha256Checksum === h); };
+  async function invia(blob, { id, nome, cartella, mio, pagine, stop, riprova }, avanza) {
+    /* L'impronta vuole il file intero in memoria: per quelli enormi ci si accontenta della dimensione. */
+    const h = blob.size > 5e8 ? null : await sha(blob), giusto = f => h ? f.sha256Checksum === h : +f.size === blob.size, base = C.carica + '/files' + (id ? '/' + encodeURIComponent(id) : '') + '?uploadType=resumable&fields=' + encodeURIComponent(CAMPI);
+    const arrivato = async () => { const l = id ? [await file(id)] : await cerca(`${q(cartella)} in parents and name = ${q(nome)} and trashed = false`); return l.find(giusto); };
+    /* `riprova`: un invio di prima si è interrotto e il file potrebbe essere arrivato lo stesso. Prima di mandarne un altro si guarda. */
+    if (riprova) { const f = await arrivato(); if (f) return { ...f, size: +f.size || 0, ver: versione(f) }; }
     for (let i = 0; ; i++) {
       try {
-        const r = await chiama(base, { method: id ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': tipoDi(nome), 'X-Upload-Content-Length': String(blob.size) }, body: JSON.stringify({ ...(id ? { name: nome } : { name: nome, parents: [cartella], mimeType: tipoDi(nome) }), ...segno(mio) }) }), dove = r.headers.get('Location');
+        const r = await chiama(base, { method: id ? 'PATCH' : 'POST', headers: { 'Content-Type': 'application/json; charset=UTF-8', 'X-Upload-Content-Type': tipoDi(nome), 'X-Upload-Content-Length': String(blob.size) }, body: JSON.stringify({ ...(id ? { name: nome } : { name: nome, parents: [cartella] }), mimeType: tipoDi(nome), ...segno(mio, pagine) }) }), dove = r.headers.get('Location');
         if (!dove) throw new Errore('google', 'Google Drive non ha accettato l’invio. Riprova tra poco.');
-        let f = await spedisci(dove, blob, avanza);
-        if (f.sha256Checksum !== h) f = await arrivato();
+        let f = await spedisci(dove, blob, avanza, stop);
+        if (!giusto(f)) f = await arrivato();
         if (!f) throw new Errore('incerto', '');
         return { ...f, size: +f.size || 0, ver: versione(f) };
       } catch (e) {
@@ -199,7 +180,8 @@ const Drive = (() => {
     }
   }
   /* `mio`: il nome l'ha scelto l'utente e i nomi automatici non lo toccano. Il segno sta su Drive, così vale su tutti i dispositivi. */
-  const segno = mio => mio === undefined ? {} : { appProperties: { nome: mio ? 'mio' : null } };
+  /* `pagine`: quante pagine ha un fumetto. In un CBR non si può sapere senza scaricarlo tutto. */
+  const segno = (mio, pagine) => mio === undefined && !pagine ? {} : { appProperties: { ...(mio === undefined ? {} : { nome: mio ? 'mio' : null }), ...(pagine ? { pagine: String(pagine) } : {}) } };
   const ritocca = async (id, dati) => { const f = await (await chiama(`${C.api}/files/${id}?fields=${CAMPI}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json; charset=UTF-8' }, body: JSON.stringify(dati) })).json(); return { ...f, size: +f.size || 0, ver: versione(f) }; };
   const rinomina = (id, nome, mio) => ritocca(id, { ...(nome ? { name: nome } : {}), ...segno(mio) });
   /* Quello che si sa del Kobo: `kobo` è la versione del file che sta sul lettore, `letto` da 0 a 100. Anche questi segni stanno su Drive. */
@@ -210,5 +192,5 @@ const Drive = (() => {
   const versioni = async id => ((await (await chiama(`${C.api}/files/${id}/revisions?pageSize=200&fields=revisions(id,modifiedTime,size)`)).json()).revisions || []).reverse();
   const versioneVecchia = async (id, r) => (await chiama(`${C.api}/files/${id}/revisions/${encodeURIComponent(r)}?alt=media`)).blob();
 
-  return { Errore, CARTELLA, collegato: () => !!ponte, chi: () => ponte?.chi || '', indirizzoValido, chiaveNuova, script, codice, leggiCodice, collega, scollega, cartelle, file, elenco, scarica, pezzo, archivio, invia, rinomina, segnaKobo, cestina, versioni, versioneVecchia, versione, sha };
+  return { Errore, CARTELLA, collegato: () => !!ponte, chi: () => ponte?.chi || '', indirizzoValido, chiaveNuova, script, codice, leggiCodice, collega, scollega, cartelle, file, elenco, scarica, pezzo, archivio, invia, rinomina, segnaKobo, cestina, versioni, versioneVecchia, versione, sha, tipoDi };
 })();

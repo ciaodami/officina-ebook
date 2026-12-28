@@ -22,29 +22,34 @@
   const bollo = f => { const k = statoKobo(f); return el('span', { className: 'kobo ' + k }, k === 'no' ? null : icona(k), TESTO[k]); };
   const bollino = f => { const k = statoKobo(f); return k === 'no' ? null : el('span', { className: 'kobo ' + k, title: TESTO[k] }, icona(k)); };
 
+  /* ---------- fumetti ---------- */
+  /* Di un fumetto valgono serie, numero e titolo scritti nel nome del file, perché è quello che mostra il Kobo. */
+  const formatoDi = n => /\.(cbr|cbz|pdf)$/i.exec(n)?.[1].toUpperCase() || 'EPUB';
+  const quantiDi = l => { const f = l.filter(v => v.fum).length, b = l.length - f; return [b || !f ? num(b, 'libro', 'libri') : '', f ? num(f, 'fumetto', 'fumetti') : ''].filter(Boolean).join(' e '); };
+
   /* ---------- griglia ---------- */
   const immagine = (id, blob) => { if (!blob) return null; const v = icone.get(id); if (v?.blob === blob) return v.url; if (v) URL.revokeObjectURL(v.url); const url = URL.createObjectURL(blob); icone.set(id, { blob, url }); return url; };
   const figura = (f, b, s) => b ? b.vista?.url || b.orig?.url || immagine('b' + b.id, b.mini) : s?.mini ? immagine(f.id, s.mini) : null;
   const segnoDi = b => b && O.daSalvare(b) ? (b.esempio ? 'Libro di esempio' : b.drive ? 'Modifiche da salvare' : 'Da aggiungere a Drive') : '';
-  function tessera({ f, b, s, titolo, autore, note }) {
-    const u = figura(f, b, s), gravi = note.filter(x => !x.poco), formato = /\.pdf$/i.test(f?.name || b?.nome) ? 'PDF' : 'EPUB';
+  function tessera({ f, b, s, titolo, autore, note, fum }) {
+    const u = figura(f, b, s), gravi = note.filter(x => !x.poco), formato = formatoDi(f?.name || b?.nome);
     const segno = segnoDi(b);
     const t = el('button', { type: 'button', className: 'tess' + (segno ? ' lavoro' : ''), onclick: () => apriVoce(f, b, t) },
-      el('span', { className: 'cop' }, u ? el('img', { src: u, alt: '', loading: 'lazy', decoding: 'async' }) : el('span', { className: 'vuota' + (f && !s ? ' attesa' : '') }, el('b', { textContent: titolo })), formato === 'PDF' ? el('i', { textContent: 'PDF' }) : null, f ? bollino(f) : null),
-      el('b', { textContent: titolo }), el('small', { textContent: autore || 'Autore mancante' }), segno || gravi.length ? el('em', { textContent: segno || gravi[0].t + (gravi.length > 1 ? ` +${gravi.length - 1}` : '') }) : null);
+      el('span', { className: 'cop' }, u ? el('img', { src: u, alt: '', loading: 'lazy', decoding: 'async' }) : el('span', { className: 'vuota' + (f && !s ? ' attesa' : '') }, el('b', { textContent: titolo })), formato !== 'EPUB' ? el('i', { textContent: formato }) : null, f ? bollino(f) : null),
+      el('b', { textContent: titolo }), el('small', { textContent: fum ? autore || O.pagineDi(s?.pagine) : autore || 'Autore mancante' }), segno || gravi.length ? el('em', { textContent: segno || gravi[0].t + (gravi.length > 1 ? ` +${gravi.length - 1}` : '') }) : null);
     if (f) t.dataset.id = f.id;
     return t;
   }
   /* Riga dell'elenco: qui contano i dati, quindi si vedono quelli che ci sono e quelli che mancano. */
   const nomiLingue = (() => { try { return new Intl.DisplayNames('it', { type: 'language' }); } catch { return null; } })();
   const lingua = l => { try { return nomiLingue?.of(l.split('-')[0]) || l; } catch { return l; } };
-  function riga({ f, b, s, titolo, autore, ordine, note }, extra) {
+  function riga({ f, b, s, titolo, autore, ordine, note, fum }, extra) {
     const u = figura(f, b, s), segno = segnoDi(b), gravi = note.filter(x => !x.poco).map(x => x.t), no = note.filter(x => x.poco && x.k !== 'nome').map(x => x.t), m = b?.meta;
     const dati = m && O.daSalvare(b) ? [m.publisher, O.pagineDi(b.core?.fogli || s?.pagine), m.tags, R.anno(m.date), m.lang && lingua(m.lang)] : s ? [s.editore, O.pagineDi(s.pagine), s.genere, R.anno(s.data), s.lingua && lingua(s.lingua)] : [];
     const t = el('button', { type: 'button', className: 'voce' + (segno ? ' lavoro' : ''), onclick: () => apriVoce(f, b, t) },
       el('span', { className: 'cop' }, u ? el('img', { src: u, alt: '', loading: 'lazy', decoding: 'async' }) : el('span', { className: 'vuota' + (f && !s ? ' attesa' : '') })),
       el('b', { textContent: titolo }), f && solo !== 'kobo' && segnati() ? bollo(f) : null,
-      (solo === 'kobo' && autore) || R.autori(autore, ordine).length > 1 ? el('small', { textContent: 'di ' + R.firma(autore, ordine) }) : null,
+      autore && (solo === 'kobo' || fum || R.autori(autore, ordine).length > 1) ? el('small', { textContent: 'di ' + R.firma(autore, ordine) }) : null,
       dati.some(Boolean) ? el('small', { textContent: dati.filter(Boolean).join(' · ') }) : null,
       extra ? el('small', { textContent: extra }) : null,
       f && (extra && solo !== 'kobo' || note.some(x => x.k === 'nome')) ? el('small', { textContent: 'File: ' + f.name }) : null,
@@ -53,10 +58,11 @@
     if (f) t.dataset.id = f.id;
     return t;
   }
-  const chiave = v => v.autore ? R.chiaveAutore(v.autore, v.ordine) : '';
+  const chiave = v => v.fum ? 'f|' + R.chiaveSerie(v.serie) : v.autore ? R.chiaveAutore(v.autore, v.ordine) : '';
   function perAutore(m) {
     const g = new Map(); for (const v of m) { const k = chiave(v); if (!g.has(k)) g.set(k, []); g.get(k).push(v); }
     return [...g].map(([k, l]) => {
+      if (l[0].fum) return el('section', { className: 'autore' }, el('h3', {}, el('b', { textContent: l[0].serie || 'Fumetti senza serie' }), el('small', { textContent: num(l.length, 'fumetto', 'fumetti') })), el('div', {}, ...l.map(v => riga(v))));
       const n = k ? R.autori(l[0].autore, l[0].ordine)[0] : '', c = n && !n.includes(',') ? M.ordina(n).split(', ') : [n], h = el('h3', { className: k ? '' : 'male' });
       /* Il cognome in grassetto è quello usato per l'ordine: se è sbagliato si vede subito. */
       h.append(...(k ? [c[1] ? c[1] + ' ' : '', el('b', { textContent: c[0] })] : [el('b', { textContent: 'Senza autore' })]), el('small', { textContent: num(l.length, 'libro', 'libri') }));
@@ -66,12 +72,12 @@
   /* Le copie dello stesso libro vicine, con quello che serve per scegliere quale tenere. */
   const giorno = d => d ? new Date(d).toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
   function perCopie(m) {
-    const g = new Map(); for (const v of m) { const k = R.libro(v.s); if (!g.has(k)) g.set(k, []); g.get(k).push(v); }
+    const g = new Map(); for (const v of m) { const k = v.f ? R.opera(v.f, v.s) : ''; if (!g.has(k)) g.set(k, []); g.get(k).push(v); }
     return [...g.values()].map(l => el('section', { className: 'autore' },
       el('h3', {}, el('b', { textContent: l[0].titolo }), el('small', { textContent: num(l.length, 'copia', 'copie') })),
       el('div', {}, ...l.map(v => {
         const { f } = v, pari = f.sha256Checksum && l.some(x => x.f !== f && x.f.sha256Checksum === f.sha256Checksum);
-        return el('div', { className: 'copia' }, riga({ ...v, note: v.note.filter(x => x.k !== 'doppione') }, [ePdf(f) ? 'PDF' : 'EPUB', peso(f.size), f.createdTime && 'aggiunto il ' + giorno(f.createdTime), pari && 'file identico a un’altra copia'].filter(Boolean).join(' · ')),
+        return el('div', { className: 'copia' }, riga({ ...v, note: v.note.filter(x => x.k !== 'doppione') }, [formatoDi(f.name), peso(f.size), f.createdTime && 'aggiunto il ' + giorno(f.createdTime), pari && 'file identico a un’altra copia'].filter(Boolean).join(' · ')),
           el('button', { type: 'button', textContent: inCestino === f.id ? 'Sposto…' : 'Sposta nel cestino', disabled: !!inCestino, onclick: () => cestina(f), aria: { label: `Sposta nel cestino «${f.name}»` } }));
       }))));
   }
@@ -79,7 +85,7 @@
   /* La vista «Sul Kobo»: che cosa manca sul lettore, che cosa è cambiato, che cosa si può togliere dalla cartella. */
   function perKobo(m) {
     const di = k => m.filter(v => v.f && statoKobo(v.f) === k), bt = (t, fai, classe = '') => el('button', { type: 'button', textContent: t, className: classe, disabled: inSegno || !!inCestino, onclick: fai });
-    const parte = (k, t, nota, azioni, sotto) => { const l = di(k); return l.length ? [el('section', { className: 'autore' }, el('h3', {}, el('b', { textContent: t }), el('small', { textContent: num(l.length, 'libro', 'libri') + (nota ? '. ' + nota : '') }), sotto?.(l)), el('div', {}, ...l.map(v => el('div', { className: 'copia' }, riga({ ...v, note: v.note.filter(x => !x.poco) }, k === 'no' ? '' : [letto(v.f), peso(v.f.size)].filter(Boolean).join(' · ')), el('div', { className: 'azioni' }, ...azioni(v.f))))))] : []; };
+    const parte = (k, t, nota, azioni, sotto) => { const l = di(k); return l.length ? [el('section', { className: 'autore' }, el('h3', {}, el('b', { textContent: t }), el('small', { textContent: quantiDi(l) + (nota ? '. ' + nota : '') }), sotto?.(l)), el('div', {}, ...l.map(v => el('div', { className: 'copia' }, riga({ ...v, note: v.note.filter(x => !x.poco) }, k === 'no' ? '' : [letto(v.f), peso(v.f.size)].filter(Boolean).join(' · ')), el('div', { className: 'azioni' }, ...azioni(v.f))))))] : []; };
     return [
       ...parte('no', segnati() ? 'Non ancora sul Kobo' : 'Da segnare', segnati() ? '' : 'Non so ancora se sono sul Kobo.', f => [bt('È sul Kobo', () => segna([{ f, k: f.ver }]))]),
       ...parte('prima', 'Da riscaricare', 'Li hai corretti dopo: sul Kobo c’è la versione di prima.', f => [bt('È aggiornato', () => segna([{ f, k: f.ver }]))]),
@@ -87,34 +93,37 @@
   }
   function strisciaKobo() {
     const s = $('kobo-striscia'), manca = file.filter(f => statoKobo(f) !== 'si').length; s.hidden = solo !== 'kobo' || !file.length; if (s.hidden) return;
-    $('ks-testo').textContent = (file.length > 100 ? `Dalla cartella il Kobo prende al massimo 100 file e tu ne hai ${file.length}: togli quelli già letti. ` : '') + (segnati() ? manca ? 'Hai premuto Sincronizza sul Kobo? Aggiorna i segni.' : 'Tutti i libri della cartella sono sul Kobo.' : 'Google Drive non dice quali libri hai già sul Kobo. Dimmelo tu dopo aver sincronizzato, oppure lo leggo dal Kobo collegato al computer.');
+    $('ks-testo').textContent = (file.length > 100 ? `Dalla cartella il Kobo prende al massimo 100 file e tu ne hai ${file.length}: togli quelli già letti. ` : '') + (segnati() ? manca ? 'Hai premuto Sincronizza sul Kobo? Aggiorna i segni.' : 'Tutti i file della cartella sono sul Kobo.' : 'Google Drive non dice quali libri hai già sul Kobo. Dimmelo tu dopo aver sincronizzato, oppure lo leggo dal Kobo collegato al computer.');
     $('ks-fatto').hidden = !manca; $('ks-cavo').hidden = !cavo; for (const b of ['ks-fatto', 'ks-cavo']) $(b).disabled = inSegno;
   }
   function voci() {
     const tutto = R.insieme(file, f => schede.get(f.id)), nomi = nomiGiusti();
-    const l = O.libri.filter(b => !b.drive).map(b => ({ b, titolo: b.meta?.title || senzaEst(b.nome), autore: b.meta?.author, ordine: b.meta?.sort, note: [], q: 0 }));
+    const l = O.libri.filter(b => !b.drive).map(b => ({ b, titolo: O.titoloDi(b), autore: b.meta?.author, ordine: b.meta?.sort, note: [], q: 0, fum: b.kind === 'fumetto' }));
     for (const f of file) {
       const s = schede.get(f.id), b = O.libri.find(x => x.drive?.id === f.id), m = b?.mod ? b.meta : null;
-      l.push({ f, s, b, titolo: (m ? m.title : s?.titolo) || senzaEst(f.name), autore: m ? m.author : s?.autore, ordine: m ? m.sort : s?.ordine, note: R.problemi(f, s, tutto, nomi.get(f.id)), q: b?.mod ? 1 : 2 });
+      l.push({ f, s, b, fum: R.eFumetto(f), titolo: R.eFumetto(f) ? m ? O.titoloDi(b) : senzaEst(f.name) : (m ? m.title : s?.titolo) || senzaEst(f.name), autore: m ? m.author : s?.autore, ordine: m ? m.sort : s?.ordine, note: R.problemi(f, s, tutto, nomi.get(f.id)), q: b?.mod ? 1 : 2 });
     }
+    for (const v of l) if (v.fum) Object.assign(v, { serie: '', num: '' }, (x => ({ serie: x.series, num: x.num }))(R.leggiFumetto(v.titolo)));
     return l;
   }
   const cfr = (a, b) => a.localeCompare(b, 'it', { sensitivity: 'base', numeric: true });
+  /* In ordine di autore i fumetti vengono dopo i libri, per serie e numero. */
+  const inSerie = (a, b) => !a.serie - !b.serie || cfr(a.serie, b.serie) || (parseFloat(a.num) || 0) - (parseFloat(b.num) || 0) || cfr(a.titolo, b.titolo);
   const cognome = v => v.autore ? M.ordina(R.primo(v.autore, v.ordine)) : '';
   function disegna() {
     const l = voci(), rotti = l.filter(v => v.note.length).length, q = piano(cerca).split(/\s+/).filter(Boolean);
-    const conta = new Map(); for (const v of l) for (const k of solo === 'kobo' ? v.f ? [statoKobo(v.f)] : [] : new Set(v.note.map(x => x.k))) conta.set(k, (conta.get(k) || 0) + 1);
+    const conta = new Map(); for (const v of l) for (const k of solo === 'tutti' ? [v.fum ? 'fumetti' : 'libri'] : solo === 'kobo' ? v.f ? [statoKobo(v.f)] : [] : new Set(v.note.map(x => x.k))) conta.set(k, (conta.get(k) || 0) + 1);
     if (tipo && !conta.has(tipo)) tipo = '';
-    const m = l.filter(v => (solo === 'tutti' || solo === 'kobo' && v.f && (!tipo || statoKobo(v.f) === tipo) || solo === 'sistemare' && (tipo ? v.note.some(x => x.k === tipo) : v.note.length)) && q.every(p => piano(`${v.titolo} ${v.autore || ''} ${v.s?.serie || ''} ${v.s?.genere || ''} ${v.f?.name || ''}`).includes(p)));
-    m.sort((a, b) => ordine === 'autore' ? cfr(cognome(a), cognome(b)) || cfr(chiave(a), chiave(b)) || cfr(a.titolo, b.titolo) : a.q - b.q || (ordine === 'titolo' ? cfr(a.titolo, b.titolo) : (b.f?.createdTime || '').localeCompare(a.f?.createdTime || '')));
+    const m = l.filter(v => (solo === 'tutti' && (!tipo || (tipo === 'fumetti') === v.fum) || solo === 'kobo' && v.f && (!tipo || statoKobo(v.f) === tipo) || solo === 'sistemare' && (tipo ? v.note.some(x => x.k === tipo) : v.note.length)) && q.every(p => piano(`${v.titolo} ${v.autore || ''} ${v.s?.serie || ''} ${v.s?.genere || ''} ${v.f?.name || ''}`).includes(p)));
+    m.sort((a, b) => ordine === 'autore' ? a.fum - b.fum || (a.fum ? inSerie(a, b) : 0) || cfr(cognome(a), cognome(b)) || cfr(chiave(a), chiave(b)) || cfr(a.titolo, b.titolo) : a.q - b.q || (ordine === 'titolo' ? cfr(a.titolo, b.titolo) : (b.f?.createdTime || '').localeCompare(a.f?.createdTime || '')));
     const elencare = ordine === 'autore' || solo !== 'tutti'; $('griglia').classList.toggle('lista', elencare);
     $('griglia').replaceChildren(...(solo === 'kobo' ? perKobo(m) : solo === 'sistemare' && tipo === 'doppione' ? perCopie(m) : ordine === 'autore' ? perAutore(m) : m.map(v => elencare ? riga(v) : tessera(v))));
-    $('lib-tipi').hidden = solo === 'tutti' || conta.size < (solo === 'kobo' ? 2 : 1);
-    $('lib-tipi').replaceChildren(...(solo === 'kobo' ? [['no', 'Non ancora'], ['prima', 'Da riscaricare'], ['si', 'Già sul Kobo']] : R.TIPI).filter(([k]) => conta.has(k)).map(([k, t]) => el('button', { type: 'button', onclick: () => { tipo = tipo === k ? '' : k; disegna(); }, aria: { pressed: tipo === k } }, t, el('b', { textContent: conta.get(k) }))));
+    $('lib-tipi').hidden = conta.size < (solo === 'sistemare' ? 1 : 2);
+    $('lib-tipi').replaceChildren(...(solo === 'tutti' ? [['libri', 'Libri'], ['fumetti', 'Fumetti']] : solo === 'kobo' ? [['no', 'Non ancora'], ['prima', 'Da riscaricare'], ['si', 'Già sul Kobo']] : R.TIPI).filter(([k]) => conta.has(k)).map(([k, t]) => el('button', { type: 'button', onclick: () => { tipo = tipo === k ? '' : k; disegna(); }, aria: { pressed: tipo === k } }, t, el('b', { textContent: conta.get(k) }))));
     $('n-sist').textContent = rotti || ''; $('n-sist').hidden = !rotti;
     for (const x of $('lib-solo').children) x.setAttribute('aria-pressed', x.dataset.v === solo);
     const vecchi = file.filter(f => !fresca(f)), dg = vecchi.filter(grande).length, da = vecchi.length - dg;
-    $('lib-conta').textContent = errore || [file.length ? num(file.length, 'libro', 'libri') + (cartella ? ` in «${cartella.nome}»` : '') : '', da && inLettura ? `leggo i dati dei libri, ne mancano ${da}` : dg && inGrandi ? `leggo ancora ${num(dg, 'PDF grande', 'PDF grandi')}` : '', segnati() && solo !== 'kobo' ? riassunto() : '', m.length !== l.length ? `${m.length} mostrati` : ''].filter(Boolean).join(' · ');
+    $('lib-conta').textContent = errore || [file.length ? quantiDi(l.filter(v => v.f)) + (cartella ? ` in «${cartella.nome}»` : '') : '', da && inLettura ? `leggo i dati, ne mancano ${da}` : dg && inGrandi ? `leggo ancora ${num(dg, 'PDF grande', 'PDF grandi')}` : '', segnati() && solo !== 'kobo' ? riassunto() : '', m.length !== l.length ? `${m.length} mostrati` : ''].filter(Boolean).join(' · ');
     $('lib-conta').classList.toggle('male', !!errore);
     $('lib-barra').hidden = !l.length && !D.collegato();
     strisciaNomi(); strisciaKobo();
@@ -127,8 +136,8 @@
     v.hidden = true;
     if (!D.collegato()) { di(l.length ? 'Collega la cartella del Kobo' : 'La tua libreria è su Google Drive', 'Collega la cartella «Rakuten Kobo»: qui vedrai tutti i libri, li correggerai e torneranno al loro posto già sistemati.', bt('Collega Google Drive', apriDrive, 1), l.length ? '' : bt('Prova con un libro di esempio', () => O.esempio())); return; }
     if (!cartella) { di('Quale cartella uso?', 'Scegli su Drive la cartella che legge il Kobo.', bt('Scegli la cartella', apriDrive, 1)); return; }
-    if (!l.length && ultimo) { di('La cartella è vuota', `In «${cartella.nome}» non ci sono EPUB o PDF.`); return; }
-    if (l.length && !m.length) di(solo === 'sistemare' && !cerca ? 'È tutto a posto' : 'Nessun libro trovato', solo === 'sistemare' && !cerca ? 'Nei tuoi libri non manca nessuna informazione.' : 'Prova con un’altra parola.');
+    if (!l.length && ultimo) { di('La cartella è vuota', `In «${cartella.nome}» non ci sono libri né fumetti.`); return; }
+    if (l.length && !m.length) di(solo === 'sistemare' && !cerca ? 'È tutto a posto' : 'Nessun libro trovato', solo === 'sistemare' && !cerca ? 'Non manca nessuna informazione.' : 'Prova con un’altra parola.');
   }
 
   /* ---------- aggiornamento dalla cartella ---------- */
@@ -164,7 +173,11 @@
   async function leggi(f) {
     const s = scheda(f, {}, false, null);
     try {
-      if (ePdf(f)) {
+      if (R.eFumetto(f)) {
+        const c = await Fumetti.daLontano(f, (da, a) => D.pezzo(f, da, a)), n = +f.appProperties?.pagine;
+        Object.assign(s, scheda(f, c.meta, true, null, { fogli: c.fogli || (n ? { n, stampa: true } : null) }));
+        s.mini = await c.leggi(0).then(miniatura).catch(() => null);
+      } else if (ePdf(f)) {
         const js = await M.lib('pdfjs'), base = { isEvalSupported: false }; let rotto, tardi = false, guaio = new Promise((_, no) => { rotto = no; });
         /* Se Google tarda già sul primo pezzo tarderà su tutti: in quel caso il PDF intero arriva molto prima. */
         const intero = !grande(f) || f.size < 1.5e8 && await Promise.race([D.pezzo(f, 0, 1023).then(() => false, () => false), new Promise(ok => setTimeout(ok, 4000, true))]);
@@ -185,7 +198,7 @@
       }
     } catch (e) {
       if (e instanceof D.Errore) throw e;
-      s.guasto = e instanceof M.Problema && /DRM/.test(e.message) ? 'Protetto da DRM' : 'Non si apre'; if (!(e instanceof M.Problema)) console.warn(f.name, e);
+      s.guasto = e instanceof M.Problema && /DRM/.test(e.message) ? 'Protetto da DRM' : e instanceof M.Problema && /password/.test(e.message) ? 'Protetto da password' : 'Non si apre'; if (!(e instanceof M.Problema)) console.warn(f.name, e);
     }
     return s;
   }
@@ -249,7 +262,7 @@
     if (b.inInvio) return false;
     di('Preparo il file…'); b.inInvio = true;
     try {
-      const f = await O.prodotto(b), nome = O.nomeFile(b), scelto = O.nomeMio(b), mio = scelto === !!b.drive?.mio ? undefined : scelto; let id = b.drive?.id, ora = null;
+      const f = await O.prodotto(b, p => di(`Preparo le pagine… ${Math.round(p * 100)}%`)), nome = O.nomeFile(b), scelto = O.nomeMio(b), mio = scelto === !!b.drive?.mio ? undefined : scelto; let id = b.drive?.id, ora = null;
       if (id) {
         di('Controllo il libro su Drive…');
         try { ora = await D.file(id); if (ora.trashed) ora = null; } catch (e) { if (e.tipo !== 'assente') throw e; }
@@ -269,7 +282,7 @@
       }
       /* Le modifiche fatte durante l'invio rimettono il segno da sole. */
       b.mod = false;
-      try { return await fatto(b, await D.invia(f, { id, nome, cartella: cartella.id, mio }, p => di(`Invio ${peso(f.size)} a Drive… ${Math.round(p * 100)}%`))); }
+      try { return await fatto(b, await D.invia(f, { id, nome, cartella: cartella.id, mio, pagine: b.kind === 'fumetto' && b.core.pagine }, p => di(`Invio ${peso(f.size)} a Drive… ${Math.round(p * 100)}%`))); }
       catch (e) { b.mod = true; throw e; }
     } finally { b.inInvio = false; di(''); if (!O.inBanco()) { riordina(); disegna(); } }
   }
@@ -401,7 +414,7 @@
   const daRinominare = () => { const n = nomiGiusti(); return file.filter(f => n.has(f.id) && n.get(f.id) !== f.name && !saltati.has(f.id)).map(f => ({ f, nome: n.get(f.id) })); };
   /* Il nome che avrà il libro aperto con i dati scritti in questo momento. */
   O.nomeAuto = b => {
-    if (!automatici() || b.drive.mio || !b.meta) return null; const m = O.finale(b), i = file.find(f => f.id === b.drive.id); if (!i) return null;
+    if (!automatici() || b.drive.mio || !b.meta || b.kind === 'fumetto') return null; const m = O.finale(b), i = file.find(f => f.id === b.drive.id); if (!i) return null;
     return R.nomi(file, f => f === i ? { titolo: m.title, autore: m.author, ordine: m.sort } : fresca(f) ? schede.get(f.id) : null).get(i.id) || null;
   };
   function segnaNome(f) {
@@ -432,14 +445,14 @@
     if (!automatici() || inNomi || inLettura || !cartella) return;
     const l = daRinominare(); if (!l.length) return;
     const { n, guaio } = await rinomina(l); disegna();
-    if (n) avviso(n === 1 ? `File rinominato: «${l[0].nome}».` : `${n} file rinominati in «Titolo - Autore».`, 'Vedi', apriNomi); else if (guaio && guaio.tipo !== 'rete') avviso(spiega(guaio));
+    if (n) avviso(n === 1 ? `File rinominato: «${l[0].nome}».` : `${n} file rinominati.`, 'Vedi', apriNomi); else if (guaio && guaio.tipo !== 'rete') avviso(spiega(guaio));
   }
   function strisciaNomi() {
     const n = D.collegato() && !inLettura && solo !== 'kobo' && mem.get('nomi') == null ? daRinominare().length : 0;
-    $('nomi-striscia').hidden = !n; if (n) $('ns-testo').textContent = n === 1 ? 'Un file non si chiama «Titolo - Autore».' : `${n} file non si chiamano «Titolo - Autore».`;
+    $('nomi-striscia').hidden = !n; if (n && daRinominare().some(x => R.eFumetto(x.f))) $('ns-testo').textContent = n === 1 ? 'Un file ha un nome da sistemare.' : `${n} file hanno un nome da sistemare.`; else if (n) $('ns-testo').textContent = n === 1 ? 'Un file non si chiama «Titolo - Autore».' : `${n} file non si chiamano «Titolo - Autore».`;
   }
   function apriNomi() {
-    const l = daRinominare(), auto = automatici(), fuori = file.filter(f => fresca(f) && f.appProperties?.nome !== 'mio' && !nomiGiusti().has(f.id)).length, q = $('dn-lista');
+    const l = daRinominare(), auto = automatici(), fuori = file.filter(f => fresca(f) && !R.eFumetto(f) && f.appProperties?.nome !== 'mio' && !nomiGiusti().has(f.id)).length, q = $('dn-lista');
     q.replaceChildren(...l.map(x => { x.c = el('input', { type: 'checkbox', checked: true }); x.c.onchange = conta; return el('li', {}, el('label', {}, x.c, el('small', { textContent: x.f.name }), el('b', { textContent: x.nome }))); }));
     $('dn-stato').textContent = l.length ? (l.length === 1 ? 'Ecco come cambia il file:' : `Ecco come cambiano ${l.length} file:`) : auto ? 'I file si chiamano già tutti «Titolo - Autore», e ci penso io quando ne aggiungi o ne correggi uno.' : 'I file si chiamano già tutti «Titolo - Autore».';
     $('dn-nota').textContent = [l.length ? 'Da qui in poi lo faccio da solo, per ogni libro nuovo o corretto. Togli la spunta ai libri che vuoi lasciare come sono: per esempio quello che stai leggendo, perché il Kobo potrebbe mostrarlo come nuovo e perdere il segno.' : '', fuori ? (fuori > 1 ? `Altri ${fuori} file restano come sono` : 'Un altro file resta com’è') + ': prima vanno sistemati titolo o autore.' : ''].filter(Boolean).join(' ');
@@ -559,6 +572,16 @@
   /* Collegato o scollegato da un'altra scheda: questa si riallinea. */
   addEventListener('storage', e => { if (e.key === 'officina-ponte' && !O.inBanco()) location.reload(); });
   addEventListener('online', () => { if (!O.inBanco()) aggiorna(); });
+
+  /* ---------- ciò che serve all'importazione dei fumetti ---------- */
+  O.lib = {
+    get file() { return file; }, get cartella() { return D.collegato() ? cartella : null; }, aggiorna, apriDrive, miniatura,
+    /* Un fumetto appena arrivato su Drive entra in libreria con la copertina già pronta. */
+    accogli(f, meta, mini, pagine) {
+      toccato = Date.now(); const i = file.findIndex(x => x.id === f.id); if (i < 0) file.push(f); else file[i] = f;
+      const s = scheda(f, meta, true, mini, { fogli: { n: pagine, stampa: true } }); schede.set(f.id, s); DB.indice.metti(s); DB.indice.metti({ id: '#elenco', cartella: cartella.id, file }); traPoco();
+    },
+  };
 
   /* ---------- installazione ---------- */
   let installa = null;

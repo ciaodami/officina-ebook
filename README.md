@@ -1,6 +1,6 @@
 # Officina ebook
 
-App web per tenere in ordine i libri del Kobo su Google Drive: mostra la libreria della cartella «Rakuten Kobo», corregge titolo, autore, copertina e difetti di EPUB e PDF, e salva il libro al suo posto. Si apre nel browser del computer o dalla schermata Home dell'iPhone.
+App web per tenere in ordine i libri e i fumetti del Kobo su Google Drive: mostra la libreria della cartella «Rakuten Kobo», corregge titolo, autore, copertina e difetti di EPUB, PDF, CBR e CBZ, e salva il file al suo posto. Si apre nel browser del computer o dalla schermata Home dell'iPhone.
 
 Non c'è un server: i libri passano solo tra il dispositivo e Google Drive.
 
@@ -25,6 +25,14 @@ Per l'iPhone: «Google Drive» > «Collega l'iPhone o un altro dispositivo», in
 - **Sul Kobo**: Google Drive non sa quali libri il lettore ha già scaricato (la data «ultima visualizzazione» non cambia). Il segno si mette in due modi. Con «Ho sincronizzato», da qualunque dispositivo, si confermano i libri arrivati. Con «Leggi dal Kobo», dal computer e col cavo, l'app legge il registro del lettore (`.kobo/KoboReader.sqlite`, mai modificato) e sa quali libri ci sono davvero e a che punto è la lettura. Un libro corretto dopo la sincronizzazione risulta «Da riscaricare». Da qui i libri già sul Kobo si spostano nel cestino, uno per uno o insieme. I segni stanno su Drive, nelle proprietà private del file (`kobo`, `letto`), e valgono su tutti i dispositivi.
 - **Nomi dei file** («Google Drive» > «Nomi dei file»): i file prendono il nome «Titolo - Autore». La prima volta l'app mostra l'elenco e chiede conferma, poi continua da sola a ogni aggiornamento e salvataggio. Restano fuori i libri con titolo o autore da correggere e quelli a cui il nome è stato dato a mano. «Rimetti i nomi di prima» annulla.
 
+## Fumetti (CBR e CBZ)
+
+- **Importarne molti**: «Aggiungi», oppure si trascinano i file o una cartella intera. L'app controlla ogni fumetto, propone il nome e manda tutto su Drive, due alla volta. Si può fermare e riprendere. Un fumetto solo si apre invece sul banco, come un libro.
+- **Il nome conta**: nei fumetti il Kobo mostra come titolo il nome del file, e ignora i dati scritti dentro. L'app lo compone così: «Tex 012 - Il titolo». Se il file dice solo «012 - Il titolo», la serie si ricava dalla cartella, oppure si scrive una volta per tutti. I numeri prendono gli zeri davanti, così l'ordine alfabetico è quello giusto.
+- **CBR o CBZ**: un CBR resta com'è. Diventa CBZ se è un RAR5 (molti lettori non lo aprono), se le pagine uscirebbero in disordine, se sono in WebP, AVIF o BMP, oppure se si cambiano copertina o dati: dentro un RAR non si può scrivere. Nella conversione le immagini restano identiche, byte per byte. Si può anche chiedere di convertirli tutti, o di ridurre le pagine più grandi dello schermo.
+- **Limite di 100 file**: è quanto il Kobo prende dalla cartella. Oltre, l'app propone i primi che ci stanno. Tolti dalla cartella quelli già letti, si riaprono gli stessi file e quelli già importati risultano senza spunta (la memoria è del dispositivo).
+- Non si aprono i fumetti con password, in più volumi, 7-Zip e TAR.
+
 ## Sicurezza
 
 - Il codice di collegamento apre **tutto** il Google Drive dell'account, non solo la cartella dei libri. Non va mandato ad altri.
@@ -41,6 +49,8 @@ Per l'iPhone: «Google Drive» > «Collega l'iPhone o un altro dispositivo», in
 | `kobo.js` | registro del Kobo: lettore SQLite minimo e abbinamento con i file |
 | `app.js` | banco di lavoro: dettagli, copertina, anteprima, controllo |
 | `motore.js` | lettura e scrittura di EPUB e PDF |
+| `fumetti.js`, `rar.js` | lettura di CBR e CBZ, scrittura dei CBZ; `rar.js` lavora a parte, in un Worker |
+| `importa.js` | importazione di molti fumetti insieme |
 | `drive.js` | Google Drive |
 | `ponte.gs` | script da incollare in Google Apps Script |
 | `config.js` | indirizzi di Google |

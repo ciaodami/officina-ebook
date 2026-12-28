@@ -82,11 +82,12 @@ const Kobo = (() => {
   /* A ogni file della cartella il suo libro sul Kobo, se c'è. Prima il codice di Drive o il nome del file, anche quello di prima; poi titolo e autore.
      Se le dimensioni sono diverse, sul Kobo c'è una versione precedente. */
   function abbina(file, libri, { scheda, nomiPrima = () => [] }) {
-    const R = Regole, k = n => R.chiaro(R.senzaEst(n)), perNome = new Map(), perLibro = new Map(), r = new Map(), usati = new Set();
+    const R = Regole, k = n => R.chiaro(R.senzaEst(n)), perNome = new Map(), perLibro = new Map(), perTitolo = new Map(), r = new Map(), usati = new Set();
     const metti = (m, c, x) => { if (c && c !== '|') (m.get(c) || m.set(c, []).get(c)).push(x); };
-    for (const x of libri) { const p = percorso(x.id) || x.id.split(/[/#?]/); metti(perNome, k(p[p.length - 1] || ''), x); metti(perLibro, x.titolo && R.libro({ titolo: x.titolo, autore: x.autore }), x); }
+    for (const x of libri) { const p = percorso(x.id) || x.id.split(/[/#?]/); metti(perNome, k(p[p.length - 1] || ''), x); metti(perLibro, x.titolo && R.libro({ titolo: x.titolo, autore: x.autore }), x); metti(perTitolo, k(x.titolo), x); }
     for (const f of file) {
-      const s = scheda(f), l = [...new Set([...libri.filter(x => x.id.includes(f.id)), ...[f.name, ...nomiPrima(f)].flatMap(n => perNome.get(k(n)) || []), ...(s ? perLibro.get(R.libro(s)) || [] : [])])];
+      /* Il titolo di un fumetto sul Kobo è il nome del file. */
+      const s = R.eFumetto(f) ? null : scheda(f), l = [...new Set([...libri.filter(x => x.id.includes(f.id)), ...[f.name, ...nomiPrima(f)].flatMap(n => perNome.get(k(n)) || []), ...(s ? perLibro.get(R.libro(s)) || [] : R.eFumetto(f) ? perTitolo.get(k(f.name)) || [] : [])])];
       if (!l.length) continue; const x = l.find(x => x.dim === f.size) || l.find(x => !x.dim) || l[0];
       l.forEach(x => usati.add(x)); r.set(f.id, { uguale: !x.dim || x.dim === f.size, letto: Math.max(...l.map(x => x.letto)) });
     }

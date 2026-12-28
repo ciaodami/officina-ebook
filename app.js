@@ -38,7 +38,7 @@
   }
 
   /* ---------- libri: aggiunta, apertura, salvataggio ---------- */
-  const nuovo = (blob, nome) => ({ id: crypto.randomUUID?.() || String(Math.random()), blob, nome, cop: { tipo: 'originale', fit: 'intera', pos: 50, stile: 'campo', colore: 'rosso' }, opts: { ripara: true, leggere: false, serie: false, pdfCop: 'inserisci' }, fname: null, drive: null, mod: false, est: nome.match(/(\.kepub)?\.(epub|pdf)$/i)?.[0] || '' });
+  const nuovo = (blob, nome) => ({ id: crypto.randomUUID?.() || String(Math.random()), blob, nome, cop: { tipo: 'originale', fit: 'intera', pos: 50, stile: 'campo', colore: 'rosso' }, opts: { ripara: true, leggere: false, serie: false, pdfCop: 'inserisci' }, fname: null, drive: null, mod: false, est: nome.match(Regole.EST)?.[0] || '' });
 
   function pronto(b) {
     return b.pronto ??= (async () => {
@@ -52,7 +52,8 @@
         b.orig = p ? await misura(new Blob([await c.zip.files[p].async('uint8array')], { type: c.cop.type })).catch(() => null) : null;
         b.pEsame = M.esamina(c, f => { b.avanza = f; if (b === cur) controlli(); }).then(() => { b.avanza = null; if (b === cur) { controlli(); if (L.modo === 'pag') sezione(); } });
         b.pEsame.catch(e => console.error(e));
-      } else {
+      } else if (c.kind === 'fumetto') b.orig = await misura(await c.leggi(0));
+      else {
         const t = await M.paginaPdf(c, 1, 900, 1200);
         b.orig = { blob: await M.inBlob(t), w: t.width, h: t.height }; b.orig.url = URL.createObjectURL(b.orig.blob);
       }
@@ -61,8 +62,12 @@
   }
 
   const passo = t => { $('esito').textContent = t; $('lib-passo').textContent = t; $('lib-passo').hidden = !t; };
+  /* Un fumetto solo si apre sul banco. Se sono tanti vanno dritti su Drive, uno alla volta: ci pensa importa.js. */
+  let suFumetti = null;
   async function aggiungi(files) {
-    const lista = [...files]; if (!lista.length) return;
+    let lista = [...files]; const fum = lista.filter(f => Regole.eFumetto(f.name));
+    if (suFumetti && fum.length && lista.length > 1) { suFumetti(fum); lista = lista.filter(f => !fum.includes(f)); }
+    if (!lista.length) return;
     let primo = null; const errori = [];
     for (const f of lista) {
       passo(`Apro ${f.name}…`);
@@ -102,7 +107,9 @@
     scaffale(); $('attesa').hidden = false;
     try { await pronto(b); } catch (e) { avviso(spiega(e)); return; }
     if (cur !== b) return;
-    for (const e of document.querySelectorAll('.epub')) e.hidden = b.kind !== 'epub';
+    for (const e of document.querySelectorAll('[data-per]')) e.hidden = !e.dataset.per.includes(b.kind);
+    /* Nei fumetti la serie viene prima del titolo, come nel nome. */
+    if (b.kind === 'fumetto') $('r-titolo').before($('r-volume')); else $('r-serie').before($('r-volume'));
     modulo(); await copertina(b); if (cur !== b) return;
     schedaCopertina(); controlli(); barra(); scaffale();
     if (L.modo === 'pag') sezione(); else libreria();
@@ -111,9 +118,9 @@
   function scaffale() {
     $('libri').replaceChildren(...libri.map(b => {
       const u = b.vista?.url || b.orig?.url || b.miniUrl || (b.mini && (b.miniUrl = URL.createObjectURL(b.mini)));
-      const stato = b.esempio ? 'Libro di esempio' : !b.drive ? 'Da aggiungere a Drive' : b.mod ? 'Modifiche da salvare' : (b.meta?.author || 'Autore mancante');
+      const stato = b.esempio ? 'Libro di esempio' : !b.drive ? 'Da aggiungere a Drive' : b.mod ? 'Modifiche da salvare' : (b.meta?.author || (b.kind === 'fumetto' ? 'Fumetto' : 'Autore mancante'));
       return el('button', { type: 'button', className: 'libro', onclick: () => b !== cur && scegli(b), aria: { current: b === cur } },
-        u ? el('img', { src: u, alt: '' }) : el('span', { className: 'vuota' }), el('span', {}, el('b', { textContent: b.meta?.title || b.nome }), el('small', { textContent: stato })));
+        u ? el('img', { src: u, alt: '' }) : el('span', { className: 'vuota' }), el('span', {}, el('b', { textContent: titoloDi(b) }), el('small', { textContent: stato })));
     }));
     $('b-tutti').hidden = libri.filter(b => daSalvare(b) && !b.esempio).length < 2;
     $('scaffale').classList.toggle('solo', libri.length < 2);
@@ -129,7 +136,7 @@
     $('o-serie').checked = b.opts.serie;
     for (const i of ['blocco', 'blocco2']) { $(i).hidden = !bl; $(i).textContent = bl || ''; }
     for (const e of $('p-dettagli').elements) e.disabled = !!bl;
-    const { n, stampa } = b.core.fogli || {}; $('m-pagine').textContent = n ? (stampa ? n : 'circa ' + n) : 'Non si sa'; $('pag-come').textContent = !n || b.kind === 'pdf' ? '' : stampa ? 'dell’edizione a stampa' : 'stima';
+    const { n, stampa } = b.core.fogli || {}; $('m-pagine').textContent = n ? (stampa ? n : 'circa ' + n) : 'Non si sa'; $('pag-come').textContent = !n || b.kind !== 'epub' ? '' : stampa ? 'dell’edizione a stampa' : 'stima';
     esempioOrdine(); CAMPI.forEach(segna);
   }
   /* Se l'ordine è vuoto si legge in grigio come andrebbe scritto. */
@@ -155,7 +162,7 @@
   }
   function dopo() {
     const b = cur; cambiato(b); barra(); scaffale(); controlli(); if (L.modo === 'lib') libreria();
-    $('a-cerca').href = 'https://www.google.com/search?udm=2&q=' + encodeURIComponent([b.meta.title, b.meta.author, 'copertina libro'].filter(Boolean).join(' '));
+    $('a-cerca').href = 'https://www.google.com/search?udm=2&q=' + encodeURIComponent([titoloDi(b), b.meta.author, b.kind === 'fumetto' ? 'copertina fumetto' : 'copertina libro'].filter(Boolean).join(' '));
     if (b.cop.tipo === 'crea') { clearTimeout(tCop); tCop = setTimeout(() => cambiaCop({}), 350); }
   }
   for (const k of CAMPI) $('m-' + k).addEventListener('input', e => imposta(k, e.target.value, true));
@@ -168,10 +175,11 @@
 
   const frase = s => { const t = s.replace(/_/g, ' ').replace(/\s+/g, ' ').trim(), b = t === t.toUpperCase() || t === t.toLowerCase() ? t.toLowerCase() : t; return b.replace(/^[^\p{L}]*\p{L}/u, x => x.toUpperCase()).replace(/([.!?:]\s+)(\p{L})/gu, (_, a, c) => a + c.toUpperCase()); };
   const nomi = s => frase(s).split(' ').map((p, i) => i && /^(de|di|da|del|della|von|van|la|le|e)$/i.test(p) ? p.toLowerCase() : p.replace(/(^|['’.-])(\p{L})/gu, (_, a, c) => a + c.toUpperCase())).join(' ');
-  $('q-maiusc').onclick = () => { imposta('title', frase(cur.meta.title)); imposta('author', Regole.autori(cur.meta.author, cur.meta.sort).map(nomi).join(', ')); };
+  $('q-maiusc').onclick = () => { if (cur.kind === 'fumetto') imposta('series', nomi(cur.meta.series)); imposta('title', frase(cur.meta.title)); imposta('author', Regole.autori(cur.meta.author, cur.meta.sort).map(nomi).join(', ')); };
   $('q-scambia').onclick = () => { const { title: t, author: a } = cur.meta; imposta('title', a); imposta('author', t); };
   $('q-nome').onclick = () => {
-    let n = cur.nome.replace(/(\.kepub)?\.(epub|pdf)$/i, '').replace(/_/g, ' ').replace(/(\s*[\[(][^\])]*[\])])+\s*$/, '').replace(/\s+/g, ' ').trim();
+    if (cur.kind === 'fumetto') { const x = Regole.leggiFumetto(cur.nome, cur.core.cartella); for (const k of ['series', 'num', 'title']) imposta(k, x[k]); return; }
+    let n = Regole.senzaEst(cur.nome).replace(/_/g, ' ').replace(/(\s*[\[(][^\])]*[\])])+\s*$/, '').replace(/\s+/g, ' ').trim();
     const p = n.split(/\s+[-–—]\s+/);
     if (p.length > 1) { imposta('author', p.pop()); imposta('title', p.join(' - ')); avviso('Se titolo e autore sono invertiti, premi «Scambia titolo e autore».'); }
     else { imposta('title', n); avviso('Dal nome del file ho ricavato solo il titolo.'); }
@@ -183,11 +191,18 @@
     return m;
   };
   const nomeSicuro = s => Regole.sicuro(s).slice(0, 190).trim();
-  const daScheda = b => Regole.nomeDa(finale(b).title, b.meta.author, b.meta.sort) || 'Libro';
+  const daScheda = b => (b.kind === 'fumetto' ? Regole.nomeFumetto(finale(b)) : Regole.nomeDa(finale(b).title, b.meta.author, b.meta.sort)) || 'Libro';
+  /* Un CBR non si può riscrivere: se cambia qualcosa che sta dentro il file, il fumetto diventa un CBZ. Serie, numero e titolo stanno nel nome. */
+  const altri = (b, l) => { const m = finale(b); return l.some(k => (m[k] || '') !== (b.core.meta[k] || '')); };
+  const rifatto = b => !!b.core && (b.opts.cbz || b.opts.leggere || b.cop.tipo !== 'originale' || b.cop.fit !== 'intera' || altri(b, ['author', 'publisher', 'date', 'lang', 'tags', 'desc']) || !!b.core.xml && altri(b, ['series', 'num', 'title']));
+  const estFumetto = b => !b.core ? b.est : rifatto(b) || b.core.archivio === 'zip' ? '.cbz' : '.cbr';
+  /* Dove si parla del libro: di un fumetto conta il nome del file, perché è quello che mostra il Kobo. */
+  const titoloDi = b => b.kind === 'fumetto' ? Regole.senzaEst(nomeFile(b)) : b.meta?.title || b.nome;
   /* Un libro che sta già su Drive tiene il suo nome finché non lo si cambia, a meno che i nomi automatici siano accesi. */
   let nomeAuto = () => null;
   const nomeMio = b => b.fname == null ? !!b.drive?.mio : nomeSicuro(b.fname) !== daScheda(b);
-  const nomeFile = b => b.drive && b.fname == null ? nomeAuto(b) || b.drive.nome : (b.fname == null ? daScheda(b) : nomeSicuro(b.fname) || 'Libro') + (b.est || '.' + b.kind);
+  const nomeFile = b => b.kind === 'fumetto' ? (b.fname != null ? nomeSicuro(b.fname) || 'Fumetto' : b.drive && !(b.core && altri(b, ['series', 'num', 'title'])) ? Regole.senzaEst(b.drive.nome) : daScheda(b)) + estFumetto(b)
+    : b.drive && b.fname == null ? nomeAuto(b) || b.drive.nome : (b.fname == null ? daScheda(b) : nomeSicuro(b.fname) || 'Libro') + (b.est || '.' + b.kind);
 
   /* ---------- copertina ---------- */
   function misura(blob) {
@@ -238,12 +253,13 @@
     const [r, v, z] = tg.getImageData(0, 0, 1, 1).data; g.fillStyle = `rgb(${r},${v},${z})`; g.fillRect(0, 0, W, H);
     g.imageSmoothingQuality = 'high'; g.drawImage(src, (W - w * k) * p, (H - h * k) * p, w * k, h * k); return c;
   }
+  const datiCop = b => b.kind === 'fumetto' && !b.meta.title ? { ...b.meta, title: [b.meta.series, b.meta.num].filter(Boolean).join(' '), series: '' } : { ...b.meta };
   /* null = la copertina resta quella del file */
   async function copertina(b) {
     const c = b.cop, m = b.meta, chiave = JSON.stringify([c.tipo, c.fit, c.pos, c.n, c.tipo === 'crea' && [c.stile, c.colore, m.title, m.author, m.series, m.num]]);
     if (b.copChiave === chiave) return b.vista;
     let t = null;
-    if (c.tipo === 'crea') t = await disegna(c.stile, c.colore, m);
+    if (c.tipo === 'crea') t = await disegna(c.stile, c.colore, datiCop(b));
     else {
       const s = c.tipo === 'originale' ? (c.fit === 'intera' ? null : b.orig) : await misura(c.blob);
       if (s) { s.img ??= (await misura(s.blob)).img; t = adatta(s.img, s.w, s.h, c.fit, c.pos); }
@@ -272,16 +288,16 @@
     for (const x of $('adatta').children) x.setAttribute('aria-pressed', x.dataset.v === c.fit);
     $('adatta').previousElementSibling.hidden = $('adatta').hidden = c.tipo === 'crea' || (c.tipo === 'originale' && !b.orig);
     $('r-pos').hidden = $('adatta').hidden || c.fit !== 'riempi'; $('pos').value = c.pos;
-    $('r-pdf').hidden = b.kind !== 'pdf'; $('pc-i').checked = b.opts.pdfCop === 'inserisci'; $('pc-s').checked = !$('pc-i').checked;
+    $('r-pdf').hidden = b.kind === 'epub'; $('r-pdf-t').textContent = b.kind === 'pdf' ? 'Nel PDF la copertina è la prima pagina' : 'Nei fumetti la copertina è la prima pagina'; $('pc-i').checked = b.opts.pdfCop === 'inserisci'; $('pc-s').checked = !$('pc-i').checked;
     for (const x of $('colori').children) x.setAttribute('aria-pressed', c.tipo === 'crea' && x.dataset.v === c.colore);
-    const m = { ...b.meta };
+    const m = datiCop(b);
     $('stili').replaceChildren(...await Promise.all(Object.keys(STILI).map(async s => el('button', { type: 'button', disabled: bl, title: STILI[s], onclick: () => cambiaCop({ tipo: 'crea', stile: s }), aria: { label: 'Copertina ' + STILI[s], pressed: c.tipo === 'crea' && c.stile === s } }, await disegna(s, c.colore, m, .22)))));
     if (cur !== b || leggera && $('interne').dataset.id === b.id) { segnaInterne(); return; }
     const giro = ++giroCop, vecchio = () => giro !== giroCop, q = $('interne'); q.dataset.id = b.id; q.replaceChildren();
-    $('h-interne').textContent = b.kind === 'pdf' ? 'Pagine del PDF' : 'Immagini nel libro';
-    $('altra').hidden = b.kind !== 'pdf' || b.core.pagine <= 12; $('n-pag').max = b.core.pagine || 1;
+    $('h-interne').textContent = b.kind === 'pdf' ? 'Pagine del PDF' : b.kind === 'fumetto' ? 'Pagine del fumetto' : 'Immagini nel libro';
+    $('altra').hidden = b.kind === 'epub' || b.core.pagine <= 12; $('n-pag').max = b.core.pagine || 1;
     const metti = (id, nodo, nome, prendi) => { if (vecchio()) return; const x = el('button', { type: 'button', disabled: bl, onclick: async () => cambiaCop({ tipo: 'libro', blob: await prendi(), n: id }), aria: { label: nome } }, nodo); x.dataset.n = id; q.append(x); segnaInterne(); };
-    if (b.kind === 'pdf') for (let i = 1; i <= Math.min(12, b.core.pagine) && !vecchio(); i++) { const t = await M.paginaPdf(b.core, i, 180, 240); metti('p' + i, t, 'Pagina ' + i, () => paginaCop(b, i)); }
+    if (b.kind !== 'epub') for (let i = 1; i <= Math.min(12, b.core.pagine) && !vecchio(); i++) { const t = await paginaDi(b, i, 180, 240).catch(() => null); if (t) metti('p' + i, t, 'Pagina ' + i, () => paginaCop(b, i)); }
     else {
       let n = 0;
       for (const x of b.core.st.manifest.filter(x => x.ok && M.eImg(x))) {
@@ -294,7 +310,8 @@
     }
   }
   const segnaInterne = () => { for (const x of $('interne').querySelectorAll('button')) x.setAttribute('aria-pressed', cur?.cop.tipo === 'libro' && cur.cop.n === x.dataset.n); };
-  const paginaCop = async (b, n) => M.inBlob(await M.paginaPdf(b.core, n, 1440, 1920), 'image/jpeg', .92);
+  const paginaDi = (b, n, larg, alt) => b.kind === 'pdf' ? M.paginaPdf(b.core, n, larg, alt) : Fumetti.pagina(b.core, n, larg, alt);
+  const paginaCop = async (b, n) => b.kind === 'fumetto' ? b.core.leggi(n - 1) : M.inBlob(await M.paginaPdf(b.core, n, 1440, 1920), 'image/jpeg', .92);
   $('b-npag').onclick = async () => { const n = Math.round(+$('n-pag').value); if (!(n >= 1 && n <= cur.core.pagine)) return avviso(`Scegli una pagina da 1 a ${cur.core.pagine}.`); cambiaCop({ tipo: 'libro', blob: await paginaCop(cur, n), n: 'p' + n }); };
   $('f-img').onchange = e => { if (e.target.files[0]) daFile(e.target.files[0]); e.target.value = ''; };
   $('c-orig').onclick = () => cambiaCop({ tipo: 'originale', fit: 'intera', pos: 50 });
@@ -309,6 +326,7 @@
   const pagineDi = f => f?.n ? (f.stampa ? '' : 'circa ') + num(f.n, 'pagina', 'pagine') : '';
   const num = (n, u, p) => `${n} ${n === 1 ? u : p}`;
   function esami(b) {
+    if (b.kind === 'fumetto') return esamiFumetto(b);
     const m = b.meta, c = b.core, e = c.esame, r = [], di = (s, t, d, vai) => r.push({ s, t, d, vai });
     if (!m.title) di('err', 'Manca il titolo', 'Sul Kobo comparirebbe il nome del file.', 'title');
     if (!m.author && !c.blocco) di('warn', 'Manca l’autore', 'Il libro non si troverà cercando per autore.', 'author');
@@ -350,7 +368,22 @@
     }
     if (b.blob.size > GROSSO) di('warn', `File pesante: ${peso(b.blob.size)}`, 'Sul Kobo potrebbe aprirsi lentamente.' + (b.kind === 'epub' ? ' Prova a ridurre le immagini qui sotto.' : ''));
     if (VIETATI.test(nomeFile(b))) di('warn', 'Il nome del file ha caratteri che il Kobo non accetta', 'Vanno tolti: | " : ? < >', 'nome');
-    const peso2 = { err: 0, warn: 1, fix: 2, ok: 3 }; return r.sort((x, y) => peso2[x.s] - peso2[y.s]);
+    return perGravita(r);
+  }
+  const perGravita = r => { const p = { err: 0, warn: 1, fix: 2, ok: 3 }; return r.sort((x, y) => p[x.s] - p[y.s]); };
+  function esamiFumetto(b) {
+    const c = b.core, r = [], di = (s, t, d, vai) => r.push({ s, t, d, vai }), nuovo = rifatto(b), cv = b.vista || b.orig;
+    di('ok', `Sul Kobo si chiamerà «${titoloDi(b)}»`, 'Nei fumetti il Kobo mostra il nome del file.');
+    if (!Regole.nomeFumetto(b.meta)) di('err', 'Mancano serie e titolo', 'Scrivine almeno uno: diventa il nome del file.', 'title');
+    if (cv.h < 600) di('warn', 'Copertina a bassa risoluzione', `${cv.w} × ${cv.h} pixel: sul Kobo apparirà sgranata.`, 'copertina'); else di('ok', b.vista ? 'Copertina nuova pronta' : 'La copertina è la prima pagina', `${cv.w} × ${cv.h} pixel`);
+    di('ok', num(c.pagine, 'pagina', 'pagine'), '');
+    if (c.disordine) nuovo ? di('fix', 'Pagine numerate in ordine', '') : di('warn', 'Le pagine potrebbero uscire in disordine', 'I loro nomi non sono in ordine alfabetico. Come CBZ vengono rinumerate, le immagini restano identiche.', 'cbz');
+    if (c.archivio === 'rar5') nuovo ? di('fix', 'Diventa un CBZ, che si apre ovunque', '') : di('warn', 'CBR di tipo recente (RAR5)', 'Molti lettori non lo aprono. Come CBZ non ci sono rischi e le immagini restano identiche.', 'cbz');
+    if (c.strane) nuovo ? di('fix', num(c.strane, 'pagina convertita', 'pagine convertite') + ' in JPEG', '') : di('warn', num(c.strane, 'pagina', 'pagine') + ' in un formato poco diffuso', 'WebP, AVIF o BMP: il Kobo potrebbe non mostrarle.', 'cbz');
+    if (!nuovo && b.est && estFumetto(b) !== b.est.toLowerCase()) di(b.drive && nomeFile(b) !== b.drive.nome && !b.mod ? 'warn' : 'fix', `L’estensione giusta è ${estFumetto(b)}`, `Il file si chiama ${b.est}, ma dentro è un altro formato.`, b.drive && !b.mod ? 'nome' : null);
+    if (b.blob.size > GROSSO * 3) b.opts.leggere ? di('fix', 'Pagine ridotte allo schermo del Kobo', `Ora pesa ${peso(b.blob.size)}.`) : di('warn', `File pesante: ${peso(b.blob.size)}`, 'Sul Kobo potrebbe sfogliarsi lentamente. Prova a ridurre le pagine qui sotto.');
+    if (VIETATI.test(nomeFile(b))) di('warn', 'Il nome del file ha caratteri che il Kobo non accetta', 'Vanno tolti: | " : ? < >', 'nome');
+    return perGravita(r);
   }
   const VIETATI = /[|":?<>]/;
   function controlli() {
@@ -358,19 +391,22 @@
     const r = esami(b), n = r.filter(x => x.s === 'err' || (x.s === 'warn' && !/^Controllo i/.test(x.t))).length;
     $('n-avvisi').hidden = !n; $('n-avvisi').textContent = n;
     $('esiti').replaceChildren(...r.map(x => el('li', { className: x.s }, icona(x.s), el('div', {}, el('b', { textContent: x.t }), x.d ? el('small', { textContent: x.d }) : null),
-      x.vai ? el('button', { type: 'button', textContent: x.vai.p ? 'Guarda' : 'Sistema', onclick: () => x.vai.p ? guarda(x.vai.p) : x.vai === 'autori' ? sistemaAutori() : x.vai === 'nome' ? nomina(nomeFile(cur).replace(/(\.kepub)?\.(epub|pdf)$/i, '')) : x.vai === 'copertina' ? mostra('copertina') : (mostra('dettagli'), $('m-' + x.vai).focus()) }) : null)));
-    $('o-ripara').checked = b.opts.ripara; $('o-leggere').checked = b.opts.leggere;
+      x.vai ? el('button', { type: 'button', textContent: x.vai.p ? 'Guarda' : 'Sistema', onclick: () => x.vai.p ? guarda(x.vai.p) : x.vai === 'autori' ? sistemaAutori() : x.vai === 'nome' ? nomina(Regole.senzaEst(nomeFile(cur))) : x.vai === 'cbz' ? $('o-cbz').click() : x.vai === 'copertina' ? mostra('copertina') : (mostra('dettagli'), $('m-' + x.vai).focus()) }) : null)));
+    $('o-ripara').checked = b.opts.ripara; $('o-leggere').checked = b.opts.leggere; $('o-cbz').checked = !!b.opts.cbz || b.opts.leggere; $('o-cbz').disabled = b.opts.leggere;
+    if (b.kind === 'fumetto') $('r-cbz').hidden = b.core.archivio === 'zip' && !b.core.disordine && !b.core.strane;
   }
+  $('o-cbz').onchange = e => { cur.opts.cbz = e.target.checked; cambiato(cur); controlli(); barra(); };
   $('o-ripara').onchange = e => { cur.opts.ripara = e.target.checked; cambiato(cur); controlli(); if (L.modo === 'pag') sezione(); };
   $('o-leggere').onchange = async e => {
     const b = cur, s = $('esito'); b.opts.leggere = e.target.checked; cambiato(b);
+    if (b.kind === 'fumetto') { controlli(); barra(); if (b.opts.leggere) avviso('Riduco le pagine quando salvi: per un fumetto lungo ci vuole qualche decina di secondi.'); return; }
     if (b.opts.leggere && !b.core.leggere) { await M.alleggerisci(b.core, f => s.textContent = `Riduco le immagini… ${Math.round(f * 100)}%`); s.textContent = ''; }
     if (b.opts.leggere) { const n = b.core.leggere.size; if (!n) avviso('Le immagini sono già della misura giusta.'); else avviso(`${num(n, 'immagine ridotta', 'immagini ridotte')}. Nuovo peso: ${peso((await prodotto(b)).size)}, prima ${peso(b.blob.size)}.`); }
     if (b === cur && L.modo === 'pag') sezione();
   };
   $('b-togli').onclick = () => {
     const b = cur, i = togli(b); vai('libreria');
-    avviso(b.drive ? `Modifiche a «${b.meta?.title || b.nome}» annullate. Il libro su Drive non è cambiato.` : `«${b.meta?.title || b.nome}» tolto dal banco.`, 'Annulla', () => { libri.splice(i, 0, b); salva(b, 1); scegli(b); });
+    avviso(b.drive ? `Modifiche a «${titoloDi(b)}» annullate. Il file su Drive non è cambiato.` : `«${titoloDi(b)}» tolto dal banco.`, 'Annulla', () => { libri.splice(i, 0, b); salva(b, 1); scegli(b); });
   };
   async function guarda(p) { const v = await vista(cur), i = v.sez.findIndex(x => x === p); L.modo = 'pag'; L.sez = Math.max(0, i); L.pag = 0; modi(); mostra('anteprima'); sezione(); }
 
@@ -401,14 +437,14 @@
     const b = cur, giro = ++L.giro, k = KOBO[L.modello]; modi();
     const t = setTimeout(() => { if (giro === L.giro) $('attesa').hidden = false; }, 180);
     try {
-      if (b.kind === 'pdf') await pdf(b, giro, k); else await epub(b, giro, k, dove);
+      if (b.kind !== 'epub') await pdf(b, giro, k); else await epub(b, giro, k, dove);
     } catch (e) { if (giro === L.giro) { ombra.replaceChildren(); avviso(spiega(e)); } }
     clearTimeout(t); if (giro === L.giro) $('attesa').hidden = true;
   }
   async function pdf(b, giro, k) {
     const c = await copertina(b), extra = c && b.opts.pdfCop === 'inserisci' ? 1 : 0, tot = b.core.pagine + extra;
     L.sez = Math.max(0, Math.min(L.sez, tot - 1)); L.pag = 0; L.pagine = 1; L.tot = tot;
-    let n; if (c && L.sez === 0) { n = el('img', { src: c.url, alt: 'Copertina' }); await n.decode(); } else n = await M.paginaPdf(b.core, L.sez + 1 - extra, k.w * 2, k.h * 2);
+    let n; if (c && L.sez === 0) { n = el('img', { src: c.url, alt: 'Copertina' }); await n.decode(); } else n = await paginaDi(b, L.sez + 1 - extra, k.w * 2, k.h * 2);
     if (giro !== L.giro) return;
     const s = el('style', { textContent: 'img,canvas{position:absolute;inset:0;margin:auto;width:100%;height:100%;object-fit:contain}' });
     ombra.replaceChildren(s, n); pdfNodo = n;
@@ -455,15 +491,15 @@
   }
   function libreria() {
     const b = cur, m = finale(b), c = b.vista || b.orig, u = c?.url;
-    $('lib').replaceChildren(el('header', {}, el('span', { textContent: 'La mia libreria' }), el('span', { textContent: b.kind.toUpperCase() })),
+    $('lib').replaceChildren(el('header', {}, el('span', { textContent: 'La mia libreria' }), el('span', { textContent: b.kind === 'fumetto' ? estFumetto(b).slice(1).toUpperCase() : b.kind.toUpperCase() })),
       el('figure', {}, u ? el('img', { src: u, alt: 'Copertina' }) : el('div', { className: 'manca', textContent: 'Senza copertina: il Kobo mostrerà un riquadro vuoto' })),
-      el('div', {}, el('h3', { textContent: m.title || nomeFile(b) }), el('p', { textContent: m.author || 'Autore sconosciuto' }), el('small', { textContent: [m.series && m.series + (m.num ? ' ' + m.num : ''), m.publisher, pagineDi(b.core.fogli), m.date.slice(0, 4), peso(b.blob.size)].filter(Boolean).join(' · ') })));
+      el('div', {}, el('h3', { textContent: b.kind === 'fumetto' ? titoloDi(b) : m.title || nomeFile(b) }), el('p', { textContent: b.kind === 'fumetto' ? '' : m.author || 'Autore sconosciuto' }), el('small', { textContent: [b.kind !== 'fumetto' && m.series && m.series + (m.num ? ' ' + m.num : ''), m.publisher, pagineDi(b.core.fogli), m.date.slice(0, 4), peso(b.blob.size)].filter(Boolean).join(' · ') })));
     $('dove').textContent = 'Come apparirà nella libreria'; $('attesa').hidden = true; $('capitolo').dataset.id = ''; $('capitolo').replaceChildren(new Option('Copertina e dettagli'));
   }
   function modi() {
     const lib = L.modo === 'lib'; $('lib').hidden = !lib; $('pag').hidden = lib;
     $('v-lib').setAttribute('aria-pressed', lib); $('v-pag').setAttribute('aria-pressed', !lib);
-    $('corpo').hidden = lib || cur?.kind === 'pdf'; $('capitolo').disabled = lib; if (lib) L.giro++;
+    $('corpo').hidden = lib || !!cur && cur.kind !== 'epub'; $('capitolo').disabled = lib; if (lib) L.giro++;
     mem.set('lettore', { modo: L.modo, modello: L.modello, fs: L.fs, bn: L.bn });
   }
   function telaio() {
@@ -482,7 +518,7 @@
   $('v-lib').onclick = () => { L.modo = 'lib'; modi(); libreria(); };
   $('v-pag').onclick = () => { L.modo = 'pag'; sezione(); };
   $('p-av').onclick = $('k-av').onclick = () => sfoglia(1); $('p-in').onclick = $('k-in').onclick = () => sfoglia(-1);
-  $('capitolo').onchange = async e => { const i = +e.target.value; if (cur.kind === 'pdf') { L.sez = i; return sezione(); } const x = (await vista(cur)).voci[i]; L.sez = x.i; L.pag = 0; sezione({ ancora: x.hash }); };
+  $('capitolo').onchange = async e => { const i = +e.target.value; if (cur.kind !== 'epub') { L.sez = i; return sezione(); } const x = (await vista(cur)).voci[i]; L.sez = x.i; L.pag = 0; sezione({ ancora: x.hash }); };
   const corpo = d => { L.fs = Math.max(10, Math.min(26, L.fs + d)); modi(); sezione(); };
   $('c-meno').onclick = () => corpo(-1.5); $('c-piu').onclick = () => corpo(1.5);
   $('palco').onkeydown = e => { const d = { ArrowRight: 1, PageDown: 1, ArrowLeft: -1, PageUp: -1 }[e.key]; if (d) { e.preventDefault(); sfoglia(d); } };
@@ -508,8 +544,10 @@
   matchMedia('(min-width:900px)').addEventListener('change', () => mostra(scheda));
 
   /* ---------- file finito ---------- */
-  async function prodotto(b) {
-    await pronto(b); const m = finale(b), c = await copertina(b), k = b.core, uguale = Object.keys(k.meta).every(x => (m[x] || '') === (k.meta[x] || ''));
+  async function prodotto(b, avanza) {
+    await pronto(b); const m = finale(b), c = await copertina(b), k = b.core;
+    if (k.kind === 'fumetto') return rifatto(b) ? Fumetti.salva(k, { meta: m, cop: c, pdfCop: b.opts.pdfCop, leggere: b.opts.leggere }, avanza) : b.blob;
+    const uguale = Object.keys(k.meta).every(x => (m[x] || '') === (k.meta[x] || ''));
     if (k.kind === 'pdf') return k.blocco || (!c && uguale) ? b.blob : M.salvaPdf(k, { meta: m, cop: c, pdfCop: b.opts.pdfCop });
     await b.pEsame; if (b.opts.leggere && !k.leggere) await M.alleggerisci(k);
     const serve = c || !uguale || !k.mimetypeOk || k.senzaContainer || k.opfRiparato || k.riunire || (b.opts.ripara && (k.esame.rotti.size || k.esame.persi.length)) || (b.opts.leggere && k.leggere.size);
@@ -517,9 +555,9 @@
   }
   function barra() {
     const b = cur; if (!b?.core) return;
-    const n = nomeFile(b), e = n.match(/(\.kepub)?\.(epub|pdf)$/i)?.[0] || '', s = $('esito');
+    const n = nomeFile(b), e = n.match(Regole.EST)?.[0] || '', s = $('esito');
     $('est').textContent = e; if (document.activeElement !== $('nomefile')) $('nomefile').value = e ? n.slice(0, -e.length) : n;
-    $('b-nome').hidden = $('nomefile').value === daScheda(b) || b.fname == null && !!b.drive && !!nomeAuto(b);
+    $('b-nome').textContent = b.kind === 'fumetto' ? 'Da serie e titolo' : 'Da titolo e autore'; $('b-nome').hidden = $('nomefile').value === daScheda(b) || b.fname == null && !!b.drive && !!nomeAuto(b);
     $('b-invia').textContent = b.drive ? 'Salva su Drive' : 'Aggiungi a Drive'; $('b-togli').textContent = b.drive ? 'Annulla le modifiche e chiudi' : 'Togli questo libro dal banco'; $('b-versioni').hidden = $('b-cestino').hidden = !b.drive; $('b-togli').hidden = !!b.drive && !b.mod; Officina.suBarra?.(b);
     s.replaceChildren(b.drive ? (b.mod ? 'Modifiche da salvare.' : b.salvato ? 'Salvato su Drive.' : '') : b.esempio ? '' : 'Non ancora su Drive.');
   }
@@ -529,9 +567,9 @@
   $('b-nome').onclick = () => nomina(daScheda(cur));
 
   async function scarica(b) {
-    const nome = nomeFile(b), f = await prodotto(b);
+    const nome = nomeFile(b), f = await prodotto(b, p => { $('esito').textContent = `Preparo le pagine… ${Math.round(p * 100)}%`; });
     /* Sull'iPhone il file passa dal foglio Condividi, che vuole un tocco fresco: da qui la domanda. */
-    const x = new File([f], nome, { type: b.kind === 'pdf' ? 'application/pdf' : 'application/epub+zip' });
+    const x = new File([f], nome, { type: Drive.tipoDi(nome) });
     if (iOS && navigator.canShare?.({ files: [x] })) {
       if (await chiedi('Il file è pronto', `${nome}\n${peso(f.size)}`, [['Annulla', ''], ['Salva o condividi', 'si', 1]]) !== 'si') return false;
       try { await navigator.share({ files: [x] }); return true; } catch (e) { if (e.name === 'AbortError') return false; }
@@ -548,7 +586,14 @@
   addEventListener('dragenter', e => { if (e.dataTransfer?.types.includes('Files')) { dentro++; $('rilascia').hidden = false; } });
   addEventListener('dragleave', () => { if (--dentro <= 0) { dentro = 0; $('rilascia').hidden = true; } });
   addEventListener('dragover', e => e.preventDefault());
-  addEventListener('drop', e => { e.preventDefault(); dentro = 0; $('rilascia').hidden = true; const f = [...e.dataTransfer.files], im = f.filter(eImmagine), l = f.filter(x => !eImmagine(x)); if (im.length && !l.length) { if (!inBanco()) return; mostra('copertina'); daFile(im[0]); } else aggiungi(l); });
+  /* Trascinando una cartella si prendono i libri e i fumetti che contiene, anche nelle sottocartelle. */
+  function daCartelle(dt) {
+    const v = [...dt.items].map(i => i.webkitGetAsEntry?.()).filter(Boolean); if (!v.some(x => x.isDirectory)) return null;
+    const file = (x, cartella) => new Promise((ok, no) => x.file(f => { f.cartella = cartella; ok([f]); }, no)), pezzo = l => new Promise((ok, no) => l.readEntries(ok, no));
+    const entra = async (x, da) => { if (x.isFile) return !da || Regole.EST.test(x.name) ? file(x, da) : []; const l = x.createReader(), r = []; for (let p; (p = await pezzo(l)).length;) for (const y of p) r.push(...await entra(y, x.name)); return r; };
+    return Promise.all(v.map(x => entra(x, ''))).then(l => l.flat().sort((a, b) => a.name.localeCompare(b.name, 'it', { numeric: true })));
+  }
+  addEventListener('drop', async e => { e.preventDefault(); dentro = 0; $('rilascia').hidden = true; const c = daCartelle(e.dataTransfer); if (c) { try { const l = await c; if (l.length) aggiungi(l); else avviso('In questa cartella non ci sono EPUB, PDF, CBR o CBZ.'); } catch (x) { avviso(spiega(x)); } return; } const f = [...e.dataTransfer.files], im = f.filter(eImmagine), l = f.filter(x => !eImmagine(x)); if (im.length && !l.length) { if (!inBanco()) return; mostra('copertina'); daFile(im[0]); } else aggiungi(l); });
   addEventListener('paste', e => { const f = [...e.clipboardData.files].find(eImmagine); if (f && inBanco()) { e.preventDefault(); mostra('copertina'); daFile(f); } });
 
   /* ---------- libro di esempio: l'inizio di Pinocchio, di pubblico dominio ---------- */
@@ -570,8 +615,8 @@
   /* ---------- ciò che serve alla Libreria ---------- */
   history.replaceState({ v: 'libreria' }, '');
   self.Officina = {
-    M, $, el, mem, peso, num, iOS, DB, L, avviso, chiedi, spiega, passo, nuovo, pronto, copertina, salva, scegli, togli, daSalvare, aggiungi, esempio, prodotto, finale, nomeFile, nomeMio, pagineDi, mostra, misura, occupato, scaffale, barra, vai, inBanco, VIETATI,
-    get cur() { return cur; }, get libri() { return libri; }, set suVista(f) { suVista = f; }, set nomeAuto(f) { nomeAuto = f; },
+    M, $, el, mem, peso, num, iOS, DB, L, avviso, chiedi, spiega, passo, nuovo, pronto, copertina, salva, scegli, togli, daSalvare, aggiungi, esempio, prodotto, finale, nomeFile, nomeMio, titoloDi, rifatto, pagineDi, mostra, misura, occupato, scaffale, barra, vai, inBanco, VIETATI,
+    get cur() { return cur; }, get libri() { return libri; }, set suVista(f) { suVista = f; }, set nomeAuto(f) { nomeAuto = f; }, set suFumetti(f) { suFumetti = f; },
     async riprendi() { mostra('anteprima'); modi(); telaio(); libri = (await DB.tutti() || []).sort((a, b) => a.quando - b.quando); },
   };
 }

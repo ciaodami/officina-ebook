@@ -1,4 +1,4 @@
-/* Motore dell'Officina ebook: apre, controlla e riscrive EPUB e PDF.
+/* Motore dell'Officina ebook: apre, controlla e riscrive EPUB e PDF. I fumetti li passa a fumetti.js.
    Non tocca l'interfaccia: riceve Blob e restituisce Blob. */
 const Motore = (() => {
   const DC = 'http://purl.org/dc/elements/1.1/', OPF = 'http://www.idpf.org/2007/opf',
@@ -167,6 +167,35 @@ const Motore = (() => {
     b.fogli = await fogli(b).catch(() => null);
     b.cop = await trovaCopertina(b);
     return b;
+  }
+
+  /* Apre un archivio zip leggendo solo l'indice e i file richiesti: `leggi(da, a)` dà i byte, da Drive o dal disco.
+     Restituisce un oggetto con la stessa forma di JSZip, quanto basta. `intero` serve per gli archivi che qui non si sanno leggere a pezzi. */
+  async function zipDa(leggi, dim, intero) {
+    const tutto = async () => (await lib('zip')).loadAsync(await intero()).catch(() => { throw new Problema('Il file è danneggiato: non riesco ad aprirlo.'); });
+    if (!self.DecompressionStream) return tutto();
+    const coda = await leggi(Math.max(0, dim - 66000), dim - 1), v = new DataView(coda.buffer, coda.byteOffset, coda.length), da = dim - coda.length;
+    let e = coda.length - 22; while (e >= 0 && v.getUint32(e, true) !== 0x06054b50) e--;
+    if (e < 0) throw new Problema('Il file è danneggiato: non riesco ad aprirlo.');
+    const lungo = v.getUint32(e + 12, true), inizio = v.getUint32(e + 16, true);
+    if (inizio === 0xffffffff) return tutto();
+    const ind = inizio >= da ? coda.subarray(inizio - da, inizio - da + lungo) : await leggi(inizio, inizio + lungo - 1), w = new DataView(ind.buffer, ind.byteOffset, ind.length), files = {};
+    for (let i = 0; i + 46 <= ind.length && w.getUint32(i, true) === 0x02014b50;) {
+      const n = w.getUint16(i + 28, true), x = w.getUint16(i + 30, true), c = w.getUint16(i + 32, true), nome = new TextDecoder().decode(ind.subarray(i + 46, i + 46 + n));
+      const voce = { metodo: w.getUint16(i + 10, true), dentro: w.getUint32(i + 20, true), interi: w.getUint32(i + 24, true), da: w.getUint32(i + 42, true), n };
+      files[nome] = { dir: nome.endsWith('/'), cripto: !!(w.getUint16(i + 8, true) & 1), compressi: voce.dentro, interi: voce.interi, async: () => estrai(voce) };
+      i += 46 + n + x + c;
+    }
+    async function estrai(z) {
+      /* L'intestazione locale può avere campi extra di lunghezza diversa: si prende un margine e, se non basta, si rilegge. */
+      let u = await leggi(z.da, z.da + 30 + z.n + 256 + z.dentro); const d = new DataView(u.buffer, u.byteOffset, u.length), i = 30 + d.getUint16(26, true) + d.getUint16(28, true);
+      if (i + z.dentro > u.length) u = await leggi(z.da, z.da + i + z.dentro);
+      const dati = u.subarray(i, i + z.dentro);
+      if (!z.metodo) return dati;
+      if (z.metodo !== 8) throw new Problema('Questo archivio usa una compressione che non so leggere.');
+      return new Uint8Array(await new Response(new Blob([dati]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+    }
+    return { files };
   }
 
   /* Solo scheda e copertina: basta alla Libreria, che legge gli archivi a distanza. */
@@ -587,10 +616,11 @@ ${v3 ? '<!DOCTYPE html>' : DOCTYPE2}
 
   async function apri(blob, nome) {
     const t = new Uint8Array(await blob.slice(0, 1024).arrayBuffer()), s = String.fromCharCode(...t);
+    if (Regole.eFumetto(nome) || s.startsWith('Rar!')) return Fumetti.apri(blob, nome);
     if (s.includes('%PDF-')) return apriPdf(blob);
     if (s.startsWith('PK')) return apriEpub(blob);
-    throw new Problema(/\.acsm$/i.test(nome) ? 'I file .acsm sono ricevute di Adobe, non libri: aprili con Adobe Digital Editions.' : 'Formato non riconosciuto: qui puoi caricare solo EPUB e PDF.');
+    throw new Problema(/\.acsm$/i.test(nome) ? 'I file .acsm sono ricevute di Adobe, non libri: aprili con Adobe Digital Editions.' : 'Formato non riconosciuto: qui puoi caricare EPUB, PDF e fumetti CBR o CBZ.');
   }
 
-  return { Problema, lib, apri, scheda, metaPdf, esamina, alleggerisci, vista, salvaEpub, salvaPdf, paginaPdf, tela, inBlob, ordina, ordinaAutori, elenco, pulisci, risolvi, versoHtml, immagini, eImg, base, XL };
+  return { Problema, lib, apri, zipDa, scheda, metaPdf, esamina, alleggerisci, vista, salvaEpub, salvaPdf, paginaPdf, tela, inBlob, ordina, ordinaAutori, elenco, pulisci, risolvi, versoHtml, immagini, eImg, base, XL };
 })();

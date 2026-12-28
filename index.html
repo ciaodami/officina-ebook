@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>Officina ebook</title>
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' blob:; img-src 'self' blob: data:; font-src 'self' blob: data:; connect-src 'self' blob: data: https://www.googleapis.com https://script.google.com https://script.googleusercontent.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
-<meta name="description" content="La libreria del Kobo su Google Drive: vedi i tuoi EPUB e PDF, correggi titoli, autori e copertine, controlla le pagine e salvali al loro posto.">
+<meta name="description" content="La libreria del Kobo su Google Drive: vedi i tuoi EPUB, PDF e fumetti, correggi titoli, autori e copertine, controlla le pagine e salvali al loro posto.">
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -25,7 +25,7 @@
   <button type="button" id="b-tutti" hidden>Salva tutti</button>
   <button type="button" id="b-drive"><span id="drive-stato">Google Drive</span></button>
 </header>
-<input type="file" id="f-libri" multiple accept=".epub,.pdf,application/epub+zip,application/pdf" class="nasc" aria-label="Aggiungi EPUB o PDF">
+<input type="file" id="f-libri" multiple accept=".epub,.pdf,.cbr,.cbz,application/epub+zip,application/pdf,application/x-cbr,application/x-cbz,application/vnd.comicbook-rar,application/vnd.comicbook+zip" class="nasc" aria-label="Aggiungi EPUB, PDF, CBR o CBZ">
 
 <section id="libreria" aria-label="Libreria">
   <div id="lib-barra">
@@ -33,10 +33,11 @@
     <div class="seg" id="lib-solo" role="group" aria-label="Quali libri mostrare"><button type="button" data-v="tutti">Tutti</button><button type="button" data-v="sistemare">Da sistemare <b id="n-sist" hidden></b></button><button type="button" data-v="kobo">Sul Kobo</button></div>
     <select id="lib-ordine" aria-label="Ordina per"><option value="recenti">Ultimi aggiunti</option><option value="titolo">Titolo</option><option value="autore">Autore</option></select>
     <button type="button" id="lib-aggiorna" class="tondo" aria-label="Aggiorna la libreria" title="Aggiorna la libreria"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.5-5.8M20 3.5V8h-4.500"/></svg></button>
-    <label class="btn forte" id="lib-aggiungi" for="f-libri">Aggiungi libri</label>
+    <label class="btn forte" id="lib-aggiungi" for="f-libri">Aggiungi</label>
   </div>
   <div id="lib-tipi" class="riga" role="group" aria-label="Che cosa sistemare" hidden></div>
   <div id="nomi-striscia" class="striscia" hidden><p id="ns-testo"></p><button type="button" id="ns-si" class="forte">Vedi e rinomina</button><button type="button" id="ns-no">Non ora</button></div>
+  <div id="imp-striscia" class="striscia" hidden><p id="is-testo" role="status"></p><button type="button" id="is-vedi" class="forte">Vedi</button></div>
   <div id="kobo-striscia" class="striscia" hidden><p id="ks-testo"></p><button type="button" id="ks-fatto" class="forte">Ho sincronizzato</button><button type="button" id="ks-cavo">Leggi dal Kobo</button></div>
   <div id="installa" class="striscia" hidden><p id="in-testo"></p><button type="button" id="in-si">Installa</button><button type="button" id="in-no">Non ora</button></div>
   <p id="lib-passo" role="status" hidden></p>
@@ -46,7 +47,7 @@
 </section>
 
 <nav id="scaffale" aria-label="Libri sul banco">
-  <label id="b-carica" for="f-libri"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 4v16M4 12h16" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg><span>Aggiungi EPUB o PDF<small>oppure trascinali qui</small></span></label>
+  <label id="b-carica" for="f-libri"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M12 4v16M4 12h16" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg><span>Aggiungi libri o fumetti<small>EPUB, PDF, CBR, CBZ: puoi anche trascinarli qui</small></span></label>
   <div id="libri"></div>
 </nav>
 
@@ -96,27 +97,28 @@
     <form id="p-dettagli" class="pan" role="tabpanel" aria-labelledby="t-dettagli" autocomplete="off">
       <div class="riga veloci">
         <button type="button" id="q-nome">Leggi dal nome del file</button>
-        <button type="button" id="q-scambia">Scambia titolo e autore</button>
+        <button type="button" id="q-scambia" data-per="epub pdf">Scambia titolo e autore</button>
         <button type="button" id="q-maiusc">Sistema maiuscole</button>
       </div>
       <p id="blocco" class="nota" hidden></p>
-      <div class="c" data-k="title"><label for="m-title">Titolo</label><input id="m-title" class="grande"></div>
+      <p class="nota" data-per="fumetto">Nei fumetti il Kobo mostra il nome del file. Qui lo componi con serie, numero e titolo.</p>
+      <div class="c" id="r-titolo" data-k="title"><label for="m-title">Titolo</label><input id="m-title" class="grande"></div>
       <div class="c" data-k="author"><label for="m-author">Autore <i>più autori: separali con una virgola</i></label><input id="m-author" placeholder="Pinco Pallino, Tizio Caio"></div>
-      <div class="c epub" data-k="sort"><label for="m-sort">Ordina autore come <i>più autori: separati da&nbsp;&amp;</i></label><input id="m-sort" placeholder="Pallino, Pinco &amp; Caio, Tizio"></div>
+      <div class="c" data-per="epub" data-k="sort"><label for="m-sort">Ordina autore come <i>più autori: separati da&nbsp;&amp;</i></label><input id="m-sort" placeholder="Pallino, Pinco &amp; Caio, Tizio"></div>
       <div class="due">
         <div class="c" data-k="publisher"><label for="m-publisher">Editore</label><input id="m-publisher"></div>
         <div class="c"><label for="m-pagine">Pagine <i id="pag-come"></i></label><output id="m-pagine"></output></div>
       </div>
-      <div class="due epub">
+      <div class="due" id="r-volume" data-per="epub fumetto">
         <div class="c" data-k="series"><label for="m-series">Serie</label><input id="m-series"></div>
         <div class="c" data-k="num"><label for="m-num">Volume n.</label><input id="m-num" inputmode="decimal"></div>
       </div>
-      <label class="sp epub" id="r-serie"><input type="checkbox" id="o-serie"> <span>Scrivi la serie anche nel titolo <i>utile se il Kobo non la mostra per i libri caricati a mano</i></span></label>
+      <label class="sp" data-per="epub" id="r-serie"><input type="checkbox" id="o-serie"> <span>Scrivi la serie anche nel titolo <i>utile se il Kobo non la mostra per i libri caricati a mano</i></span></label>
       <div class="due">
         <div class="c" data-k="lang"><label for="m-lang">Lingua</label><select id="m-lang"></select></div>
         <div class="c" data-k="date"><label for="m-date">Pubblicato <i>anno o AAAA-MM-GG</i></label><input id="m-date" inputmode="numeric"></div>
       </div>
-      <div class="c epub" data-k="isbn"><label for="m-isbn">ISBN</label><input id="m-isbn" inputmode="numeric"></div>
+      <div class="c" data-per="epub" data-k="isbn"><label for="m-isbn">ISBN</label><input id="m-isbn" inputmode="numeric"></div>
       <div class="c" data-k="tags"><label for="m-tags">Generi <i>separati da ;</i></label><input id="m-tags"></div>
       <div class="c" data-k="desc"><label for="m-desc">Descrizione</label><textarea id="m-desc" rows="5"></textarea></div>
     </form>
@@ -143,7 +145,7 @@
         <button type="button" data-v="intera">Com’è</button><button type="button" data-v="riempi">Riempi 3:4</button><button type="button" data-v="bordi">Aggiungi bordi</button>
       </div>
       <label id="r-pos" hidden>Inquadratura <input type="range" id="pos" min="0" max="100" value="50"></label>
-      <fieldset id="r-pdf" hidden><legend>Nel PDF la copertina è la prima pagina</legend>
+      <fieldset id="r-pdf" hidden><legend id="r-pdf-t"></legend>
         <label class="sp"><input type="radio" name="pdfcop" value="inserisci" id="pc-i"> Aggiungila prima di pagina 1</label>
         <label class="sp"><input type="radio" name="pdfcop" value="sostituisci" id="pc-s"> Sostituisci pagina 1</label>
       </fieldset>
@@ -151,9 +153,10 @@
 
     <div id="p-controllo" class="pan" role="tabpanel" aria-labelledby="t-controllo">
       <ul id="esiti"></ul>
-      <div id="opzioni" class="epub">
+      <div id="opzioni" data-per="epub fumetto">
         <h2>Correzioni automatiche</h2>
-        <label class="sp"><input type="checkbox" id="o-ripara"> <span>Ripara i capitoli con errori <i>il testo non cambia, si corregge solo il codice</i></span></label>
+        <label class="sp" data-per="fumetto" id="r-cbz"><input type="checkbox" id="o-cbz"> <span>Salva come CBZ, con le pagine numerate in ordine <i>le immagini restano identiche</i></span></label>
+        <label class="sp" data-per="epub"><input type="checkbox" id="o-ripara"> <span>Ripara i capitoli con errori <i>il testo non cambia, si corregge solo il codice</i></span></label>
         <label class="sp"><input type="checkbox" id="o-leggere"> <span>Riduci le immagini alla risoluzione del Kobo <i>file più leggero, stessa resa sullo schermo</i></span></label>
       </div>
       <div class="riga"><button type="button" id="b-versioni">Versioni precedenti</button><button type="button" id="b-togli">Togli questo libro dal banco</button><button type="button" id="b-kobo"></button><button type="button" id="b-cestino" class="male">Sposta nel cestino</button></div>
@@ -170,7 +173,7 @@
 </footer>
 
 <p id="avviso" role="status" hidden><span></span><button type="button" hidden></button></p>
-<div id="rilascia" hidden><p>Lascia qui i libri</p></div>
+<div id="rilascia" hidden><p>Lascia qui i libri e i fumetti</p></div>
 
 <dialog id="d-drive" aria-labelledby="dd-t">
   <h2 id="dd-t">Google Drive</h2>
@@ -224,6 +227,15 @@
   <p id="ds-nota" class="nota"></p>
   <p class="riga fine"><button type="button" id="ds-chiudi">Annulla</button><button type="button" id="ds-si" class="forte"></button></p>
 </dialog>
+<dialog id="d-importa" aria-labelledby="di-t"><h2 id="di-t">Importa fumetti</h2>
+  <p id="di-testo" role="status"></p>
+  <div id="di-serie" class="c" hidden><label for="di-s" id="di-s-t"></label><input id="di-s" placeholder="Tex" autocomplete="off"></div>
+  <fieldset id="di-forma"><legend>Converti in CBZ</legend><div class="seg" role="group" aria-label="Converti in CBZ"><button type="button" data-v="serve">Se serve</button><button type="button" data-v="tutti">Tutti</button><button type="button" data-v="leggeri">Più leggeri</button></div><p id="di-nota" class="nota"></p></fieldset>
+  <button type="button" id="di-tutti" class="piano"></button>
+  <ul id="di-lista"></ul>
+  <div id="di-cento" class="riga" hidden><p id="di-cento-t" class="nota"></p><button type="button" id="di-primi"></button></div>
+  <p class="riga fine"><button type="button" id="di-ferma" hidden>Ferma</button><button type="button" id="di-chiudi">Annulla</button><button type="button" id="di-si" class="forte"></button></p>
+</dialog>
 <input type="file" id="f-kobo" class="nasc" tabindex="-1" aria-label="Registro del Kobo, KoboReader.sqlite">
 <dialog id="d-home" aria-labelledby="dh-t"><h2 id="dh-t">Mettila sulla Home</h2>
   <ol>
@@ -239,8 +251,10 @@
 <script src="motore.js"></script>
 <script src="drive.js"></script>
 <script src="regole.js"></script>
+<script src="fumetti.js"></script>
 <script src="kobo.js"></script>
 <script src="app.js"></script>
 <script src="libreria.js"></script>
+<script src="importa.js"></script>
 </body>
 </html>
